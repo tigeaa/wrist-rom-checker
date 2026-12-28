@@ -10,3 +10,6 @@ shots/
 # OS
 .DS_Store
 Thumbs.db
+
+# GitHub Pages 公開用（public/ のコピー。git push 時に自動更新）
+docs/
