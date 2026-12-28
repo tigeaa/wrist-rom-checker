@@ -1,0 +1,710 @@
+{
+  "version": "1.0",
+  "total_bones": 58,
+  "height_cm": 158.0,
+  "bind_pose": "T-Pose (Mixamo / Unity / Unreal / Blender compatible)",
+  "supported_motion_formats": [
+    "Adobe Mixamo (.fbx / .glb)",
+    "Biovision Hierarchy (.bvh — CMU, Rokoko, Move.ai, Blender)",
+    "glTF / GLB / VRM Humanoid (.glb / .gltf)",
+    "Medical Viewer Custom Keyframes (.json)"
+  ],
+  "bones": [
+    {
+      "index": 0,
+      "internal_ue_name": "Root",
+      "mixamo_name": "Armature",
+      "vrm_unity_name": "Root",
+      "parent": null,
+      "tpose_world_pos_m": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "index": 1,
+      "internal_ue_name": "pelvis",
+      "mixamo_name": "mixamorig:Hips",
+      "vrm_unity_name": "hips",
+      "parent": "Armature",
+      "tpose_world_pos_m": [
+        -0.0,
+        0.8269,
+        0.0166
+      ]
+    },
+    {
+      "index": 2,
+      "internal_ue_name": "spine_01",
+      "mixamo_name": "mixamorig:Spine",
+      "vrm_unity_name": "spine",
+      "parent": "mixamorig:Hips",
+      "tpose_world_pos_m": [
+        0.0,
+        0.8992,
+        -0.025
+      ]
+    },
+    {
+      "index": 3,
+      "internal_ue_name": "spine_02",
+      "mixamo_name": "mixamorig:Spine1",
+      "vrm_unity_name": "chest",
+      "parent": "mixamorig:Spine",
+      "tpose_world_pos_m": [
+        0.0,
+        0.9613,
+        -0.0016
+      ]
+    },
+    {
+      "index": 4,
+      "internal_ue_name": "breast_l",
+      "mixamo_name": "breast_l",
+      "vrm_unity_name": "breast_l",
+      "parent": "mixamorig:Spine1",
+      "tpose_world_pos_m": [
+        0.0,
+        1.1996,
+        0.0112
+      ]
+    },
+    {
+      "index": 5,
+      "internal_ue_name": "breast_r",
+      "mixamo_name": "breast_r",
+      "vrm_unity_name": "breast_r",
+      "parent": "mixamorig:Spine1",
+      "tpose_world_pos_m": [
+        0.0,
+        1.1996,
+        0.0112
+      ]
+    },
+    {
+      "index": 6,
+      "internal_ue_name": "spine_03",
+      "mixamo_name": "mixamorig:Spine2",
+      "vrm_unity_name": "upperChest",
+      "parent": "mixamorig:Spine1",
+      "tpose_world_pos_m": [
+        0.0,
+        1.0499,
+        0.0098
+      ]
+    },
+    {
+      "index": 7,
+      "internal_ue_name": "clavicle_l",
+      "mixamo_name": "mixamorig:LeftShoulder",
+      "vrm_unity_name": "leftShoulder",
+      "parent": "mixamorig:Spine2",
+      "tpose_world_pos_m": [
+        0.0218,
+        1.2738,
+        0.0186
+      ]
+    },
+    {
+      "index": 8,
+      "internal_ue_name": "upperarm_l",
+      "mixamo_name": "mixamorig:LeftArm",
+      "vrm_unity_name": "leftUpperArm",
+      "parent": "mixamorig:LeftShoulder",
+      "tpose_world_pos_m": [
+        0.1484,
+        1.258,
+        0.0203
+      ]
+    },
+    {
+      "index": 9,
+      "internal_ue_name": "lowerarm_l",
+      "mixamo_name": "mixamorig:LeftForeArm",
+      "vrm_unity_name": "leftLowerArm",
+      "parent": "mixamorig:LeftArm",
+      "tpose_world_pos_m": [
+        0.3836,
+        1.2477,
+        0.0259
+      ]
+    },
+    {
+      "index": 10,
+      "internal_ue_name": "hand_l",
+      "mixamo_name": "mixamorig:LeftHand",
+      "vrm_unity_name": "leftHand",
+      "parent": "mixamorig:LeftForeArm",
+      "tpose_world_pos_m": [
+        0.5443,
+        1.2403,
+        0.16
+      ]
+    },
+    {
+      "index": 11,
+      "internal_ue_name": "index_01_l",
+      "mixamo_name": "mixamorig:LeftHandIndex1",
+      "vrm_unity_name": "leftIndexProximal",
+      "parent": "mixamorig:LeftHand",
+      "tpose_world_pos_m": [
+        0.5903,
+        1.2293,
+        0.2425
+      ]
+    },
+    {
+      "index": 12,
+      "internal_ue_name": "index_02_l",
+      "mixamo_name": "mixamorig:LeftHandIndex2",
+      "vrm_unity_name": "leftIndexIntermediate",
+      "parent": "mixamorig:LeftHandIndex1",
+      "tpose_world_pos_m": [
+        0.6025,
+        1.2214,
+        0.2604
+      ]
+    },
+    {
+      "index": 13,
+      "internal_ue_name": "index_03_l",
+      "mixamo_name": "mixamorig:LeftHandIndex3",
+      "vrm_unity_name": "leftIndexDistal",
+      "parent": "mixamorig:LeftHandIndex2",
+      "tpose_world_pos_m": [
+        0.6129,
+        1.2103,
+        0.2743
+      ]
+    },
+    {
+      "index": 14,
+      "internal_ue_name": "middle_01_l",
+      "mixamo_name": "mixamorig:LeftHandMiddle1",
+      "vrm_unity_name": "leftMiddleProximal",
+      "parent": "mixamorig:LeftHand",
+      "tpose_world_pos_m": [
+        0.6069,
+        1.233,
+        0.2259
+      ]
+    },
+    {
+      "index": 15,
+      "internal_ue_name": "middle_02_l",
+      "mixamo_name": "mixamorig:LeftHandMiddle2",
+      "vrm_unity_name": "leftMiddleIntermediate",
+      "parent": "mixamorig:LeftHandMiddle1",
+      "tpose_world_pos_m": [
+        0.6286,
+        1.2207,
+        0.2433
+      ]
+    },
+    {
+      "index": 16,
+      "internal_ue_name": "middle_03_l",
+      "mixamo_name": "mixamorig:LeftHandMiddle3",
+      "vrm_unity_name": "leftMiddleDistal",
+      "parent": "mixamorig:LeftHandMiddle2",
+      "tpose_world_pos_m": [
+        0.6444,
+        1.2084,
+        0.2579
+      ]
+    },
+    {
+      "index": 17,
+      "internal_ue_name": "pinky_01_l",
+      "mixamo_name": "mixamorig:LeftHandPinky1",
+      "vrm_unity_name": "leftLittleProximal",
+      "parent": "mixamorig:LeftHand",
+      "tpose_world_pos_m": [
+        0.6215,
+        1.2293,
+        0.1929
+      ]
+    },
+    {
+      "index": 18,
+      "internal_ue_name": "pinky_02_l",
+      "mixamo_name": "mixamorig:LeftHandPinky2",
+      "vrm_unity_name": "leftLittleIntermediate",
+      "parent": "mixamorig:LeftHandPinky1",
+      "tpose_world_pos_m": [
+        0.6377,
+        1.2211,
+        0.199
+      ]
+    },
+    {
+      "index": 19,
+      "internal_ue_name": "pinky_03_l",
+      "mixamo_name": "mixamorig:LeftHandPinky3",
+      "vrm_unity_name": "leftLittleDistal",
+      "parent": "mixamorig:LeftHandPinky2",
+      "tpose_world_pos_m": [
+        0.648,
+        1.2128,
+        0.2034
+      ]
+    },
+    {
+      "index": 20,
+      "internal_ue_name": "ring_01_l",
+      "mixamo_name": "mixamorig:LeftHandRing1",
+      "vrm_unity_name": "leftRingProximal",
+      "parent": "mixamorig:LeftHand",
+      "tpose_world_pos_m": [
+        0.616,
+        1.2336,
+        0.2105
+      ]
+    },
+    {
+      "index": 21,
+      "internal_ue_name": "ring_02_l",
+      "mixamo_name": "mixamorig:LeftHandRing2",
+      "vrm_unity_name": "leftRingIntermediate",
+      "parent": "mixamorig:LeftHandRing1",
+      "tpose_world_pos_m": [
+        0.6375,
+        1.2233,
+        0.2219
+      ]
+    },
+    {
+      "index": 22,
+      "internal_ue_name": "ring_03_l",
+      "mixamo_name": "mixamorig:LeftHandRing3",
+      "vrm_unity_name": "leftRingDistal",
+      "parent": "mixamorig:LeftHandRing2",
+      "tpose_world_pos_m": [
+        0.6538,
+        1.2122,
+        0.2323
+      ]
+    },
+    {
+      "index": 23,
+      "internal_ue_name": "thumb_01_l",
+      "mixamo_name": "mixamorig:LeftHandThumb1",
+      "vrm_unity_name": "leftThumbMetacarpal",
+      "parent": "mixamorig:LeftHand",
+      "tpose_world_pos_m": [
+        0.551,
+        1.2349,
+        0.1986
+      ]
+    },
+    {
+      "index": 24,
+      "internal_ue_name": "thumb_02_l",
+      "mixamo_name": "mixamorig:LeftHandThumb2",
+      "vrm_unity_name": "leftThumbProximal",
+      "parent": "mixamorig:LeftHandThumb1",
+      "tpose_world_pos_m": [
+        0.5441,
+        1.2156,
+        0.2171
+      ]
+    },
+    {
+      "index": 25,
+      "internal_ue_name": "thumb_03_l",
+      "mixamo_name": "mixamorig:LeftHandThumb3",
+      "vrm_unity_name": "leftThumbDistal",
+      "parent": "mixamorig:LeftHandThumb2",
+      "tpose_world_pos_m": [
+        0.5462,
+        1.198,
+        0.2442
+      ]
+    },
+    {
+      "index": 26,
+      "internal_ue_name": "clavicle_r",
+      "mixamo_name": "mixamorig:RightShoulder",
+      "vrm_unity_name": "rightShoulder",
+      "parent": "mixamorig:Spine2",
+      "tpose_world_pos_m": [
+        -0.0218,
+        1.2738,
+        0.0186
+      ]
+    },
+    {
+      "index": 27,
+      "internal_ue_name": "upperarm_r",
+      "mixamo_name": "mixamorig:RightArm",
+      "vrm_unity_name": "rightUpperArm",
+      "parent": "mixamorig:RightShoulder",
+      "tpose_world_pos_m": [
+        -0.1484,
+        1.258,
+        0.0203
+      ]
+    },
+    {
+      "index": 28,
+      "internal_ue_name": "lowerarm_r",
+      "mixamo_name": "mixamorig:RightForeArm",
+      "vrm_unity_name": "rightLowerArm",
+      "parent": "mixamorig:RightArm",
+      "tpose_world_pos_m": [
+        -0.3836,
+        1.2477,
+        0.0259
+      ]
+    },
+    {
+      "index": 29,
+      "internal_ue_name": "hand_r",
+      "mixamo_name": "mixamorig:RightHand",
+      "vrm_unity_name": "rightHand",
+      "parent": "mixamorig:RightForeArm",
+      "tpose_world_pos_m": [
+        -0.5443,
+        1.2403,
+        0.16
+      ]
+    },
+    {
+      "index": 30,
+      "internal_ue_name": "index_01_r",
+      "mixamo_name": "mixamorig:RightHandIndex1",
+      "vrm_unity_name": "rightIndexProximal",
+      "parent": "mixamorig:RightHand",
+      "tpose_world_pos_m": [
+        -0.5903,
+        1.2293,
+        0.2425
+      ]
+    },
+    {
+      "index": 31,
+      "internal_ue_name": "index_02_r",
+      "mixamo_name": "mixamorig:RightHandIndex2",
+      "vrm_unity_name": "rightIndexIntermediate",
+      "parent": "mixamorig:RightHandIndex1",
+      "tpose_world_pos_m": [
+        -0.6025,
+        1.2214,
+        0.2604
+      ]
+    },
+    {
+      "index": 32,
+      "internal_ue_name": "index_03_r",
+      "mixamo_name": "mixamorig:RightHandIndex3",
+      "vrm_unity_name": "rightIndexDistal",
+      "parent": "mixamorig:RightHandIndex2",
+      "tpose_world_pos_m": [
+        -0.6129,
+        1.2103,
+        0.2743
+      ]
+    },
+    {
+      "index": 33,
+      "internal_ue_name": "middle_01_r",
+      "mixamo_name": "mixamorig:RightHandMiddle1",
+      "vrm_unity_name": "rightMiddleProximal",
+      "parent": "mixamorig:RightHand",
+      "tpose_world_pos_m": [
+        -0.6069,
+        1.233,
+        0.2259
+      ]
+    },
+    {
+      "index": 34,
+      "internal_ue_name": "middle_02_r",
+      "mixamo_name": "mixamorig:RightHandMiddle2",
+      "vrm_unity_name": "rightMiddleIntermediate",
+      "parent": "mixamorig:RightHandMiddle1",
+      "tpose_world_pos_m": [
+        -0.6286,
+        1.2207,
+        0.2433
+      ]
+    },
+    {
+      "index": 35,
+      "internal_ue_name": "middle_03_r",
+      "mixamo_name": "mixamorig:RightHandMiddle3",
+      "vrm_unity_name": "rightMiddleDistal",
+      "parent": "mixamorig:RightHandMiddle2",
+      "tpose_world_pos_m": [
+        -0.6444,
+        1.2084,
+        0.2579
+      ]
+    },
+    {
+      "index": 36,
+      "internal_ue_name": "pinky_01_r",
+      "mixamo_name": "mixamorig:RightHandPinky1",
+      "vrm_unity_name": "rightLittleProximal",
+      "parent": "mixamorig:RightHand",
+      "tpose_world_pos_m": [
+        -0.6215,
+        1.2293,
+        0.1929
+      ]
+    },
+    {
+      "index": 37,
+      "internal_ue_name": "pinky_02_r",
+      "mixamo_name": "mixamorig:RightHandPinky2",
+      "vrm_unity_name": "rightLittleIntermediate",
+      "parent": "mixamorig:RightHandPinky1",
+      "tpose_world_pos_m": [
+        -0.6377,
+        1.2211,
+        0.199
+      ]
+    },
+    {
+      "index": 38,
+      "internal_ue_name": "pinky_03_r",
+      "mixamo_name": "mixamorig:RightHandPinky3",
+      "vrm_unity_name": "rightLittleDistal",
+      "parent": "mixamorig:RightHandPinky2",
+      "tpose_world_pos_m": [
+        -0.648,
+        1.2128,
+        0.2034
+      ]
+    },
+    {
+      "index": 39,
+      "internal_ue_name": "ring_01_r",
+      "mixamo_name": "mixamorig:RightHandRing1",
+      "vrm_unity_name": "rightRingProximal",
+      "parent": "mixamorig:RightHand",
+      "tpose_world_pos_m": [
+        -0.616,
+        1.2336,
+        0.2105
+      ]
+    },
+    {
+      "index": 40,
+      "internal_ue_name": "ring_02_r",
+      "mixamo_name": "mixamorig:RightHandRing2",
+      "vrm_unity_name": "rightRingIntermediate",
+      "parent": "mixamorig:RightHandRing1",
+      "tpose_world_pos_m": [
+        -0.6375,
+        1.2233,
+        0.2219
+      ]
+    },
+    {
+      "index": 41,
+      "internal_ue_name": "ring_03_r",
+      "mixamo_name": "mixamorig:RightHandRing3",
+      "vrm_unity_name": "rightRingDistal",
+      "parent": "mixamorig:RightHandRing2",
+      "tpose_world_pos_m": [
+        -0.6538,
+        1.2122,
+        0.2323
+      ]
+    },
+    {
+      "index": 42,
+      "internal_ue_name": "thumb_01_r",
+      "mixamo_name": "mixamorig:RightHandThumb1",
+      "vrm_unity_name": "rightThumbMetacarpal",
+      "parent": "mixamorig:RightHand",
+      "tpose_world_pos_m": [
+        -0.551,
+        1.2349,
+        0.1986
+      ]
+    },
+    {
+      "index": 43,
+      "internal_ue_name": "thumb_02_r",
+      "mixamo_name": "mixamorig:RightHandThumb2",
+      "vrm_unity_name": "rightThumbProximal",
+      "parent": "mixamorig:RightHandThumb1",
+      "tpose_world_pos_m": [
+        -0.5441,
+        1.2156,
+        0.2171
+      ]
+    },
+    {
+      "index": 44,
+      "internal_ue_name": "thumb_03_r",
+      "mixamo_name": "mixamorig:RightHandThumb3",
+      "vrm_unity_name": "rightThumbDistal",
+      "parent": "mixamorig:RightHandThumb2",
+      "tpose_world_pos_m": [
+        -0.5462,
+        1.198,
+        0.2442
+      ]
+    },
+    {
+      "index": 45,
+      "internal_ue_name": "neck_01",
+      "mixamo_name": "mixamorig:Neck",
+      "vrm_unity_name": "neck",
+      "parent": "mixamorig:Spine2",
+      "tpose_world_pos_m": [
+        0.0,
+        1.34,
+        -0.0011
+      ]
+    },
+    {
+      "index": 46,
+      "internal_ue_name": "head",
+      "mixamo_name": "mixamorig:Head",
+      "vrm_unity_name": "head",
+      "parent": "mixamorig:Neck",
+      "tpose_world_pos_m": [
+        -0.0,
+        1.4433,
+        0.042
+      ]
+    },
+    {
+      "index": 47,
+      "internal_ue_name": "eye_l",
+      "mixamo_name": "mixamorig:LeftEye",
+      "vrm_unity_name": "leftEye",
+      "parent": "mixamorig:Head",
+      "tpose_world_pos_m": [
+        0.0285,
+        1.4765,
+        0.1144
+      ]
+    },
+    {
+      "index": 48,
+      "internal_ue_name": "eye_r",
+      "mixamo_name": "mixamorig:RightEye",
+      "vrm_unity_name": "rightEye",
+      "parent": "mixamorig:Head",
+      "tpose_world_pos_m": [
+        -0.0285,
+        1.4765,
+        0.1144
+      ]
+    },
+    {
+      "index": 49,
+      "internal_ue_name": "thigh_l",
+      "mixamo_name": "mixamorig:LeftUpLeg",
+      "vrm_unity_name": "leftUpperLeg",
+      "parent": "mixamorig:Hips",
+      "tpose_world_pos_m": [
+        0.0821,
+        0.8168,
+        0.0037
+      ]
+    },
+    {
+      "index": 50,
+      "internal_ue_name": "calf_l",
+      "mixamo_name": "mixamorig:LeftLeg",
+      "vrm_unity_name": "leftLowerLeg",
+      "parent": "mixamorig:LeftUpLeg",
+      "tpose_world_pos_m": [
+        0.0785,
+        0.4399,
+        0.0462
+      ]
+    },
+    {
+      "index": 51,
+      "internal_ue_name": "foot_l",
+      "mixamo_name": "mixamorig:LeftFoot",
+      "vrm_unity_name": "leftFoot",
+      "parent": "mixamorig:LeftLeg",
+      "tpose_world_pos_m": [
+        0.0721,
+        0.0674,
+        0.0272
+      ]
+    },
+    {
+      "index": 52,
+      "internal_ue_name": "ball_l",
+      "mixamo_name": "mixamorig:LeftToeBase",
+      "vrm_unity_name": "leftToes",
+      "parent": "mixamorig:LeftFoot",
+      "tpose_world_pos_m": [
+        0.0787,
+        0.0107,
+        0.1347
+      ]
+    },
+    {
+      "index": 53,
+      "internal_ue_name": "thigh_r",
+      "mixamo_name": "mixamorig:RightUpLeg",
+      "vrm_unity_name": "rightUpperLeg",
+      "parent": "mixamorig:Hips",
+      "tpose_world_pos_m": [
+        -0.0821,
+        0.8168,
+        0.0037
+      ]
+    },
+    {
+      "index": 54,
+      "internal_ue_name": "calf_r",
+      "mixamo_name": "mixamorig:RightLeg",
+      "vrm_unity_name": "rightLowerLeg",
+      "parent": "mixamorig:RightUpLeg",
+      "tpose_world_pos_m": [
+        -0.0785,
+        0.4399,
+        0.0462
+      ]
+    },
+    {
+      "index": 55,
+      "internal_ue_name": "foot_r",
+      "mixamo_name": "mixamorig:RightFoot",
+      "vrm_unity_name": "rightFoot",
+      "parent": "mixamorig:RightLeg",
+      "tpose_world_pos_m": [
+        -0.0721,
+        0.0674,
+        0.0272
+      ]
+    },
+    {
+      "index": 56,
+      "internal_ue_name": "ball_r",
+      "mixamo_name": "mixamorig:RightToeBase",
+      "vrm_unity_name": "rightToes",
+      "parent": "mixamorig:RightFoot",
+      "tpose_world_pos_m": [
+        -0.0787,
+        0.0107,
+        0.1347
+      ]
+    },
+    {
+      "index": 57,
+      "internal_ue_name": "jaw",
+      "mixamo_name": "mixamorig:Jaw",
+      "vrm_unity_name": "jaw",
+      "parent": "mixamorig:Head",
+      "tpose_world_pos_m": [
+        0.0,
+        1.445,
+        0.0533
+      ]
+    }
+  ]
+}

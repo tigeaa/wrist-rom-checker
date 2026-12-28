@@ -1,0 +1,12 @@
+# 依存関係・生成物
+node_modules/
+shots/
+*.log
+
+# 作業用（WorkBuddy のプロジェクトデータ）
+.workbuddy-ai/
+*.miora
+
+# OS
+.DS_Store
+Thumbs.db
