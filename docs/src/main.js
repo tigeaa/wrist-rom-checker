@@ -361,8 +361,30 @@ function showFatal(title, note) {
   if (n) n.textContent = note;
 }
 
+// 髪（UserPhotoHair）は Head / Neck / Spine2 に分散してスキニングされているため、
+// 深く前屈すると下側だけが背中に取り残されて破綻する。頭（Head）に 100% 追従させる。
+function bindHairToHead(root) {
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh || !/hair/i.test(o.name)) return;
+    const bones = o.skeleton ? o.skeleton.bones : null;
+    if (!bones || !bones.length) return;
+    const idx = bones.findIndex((b) => /Head$/i.test(b.name.replace(/[^A-Za-z0-9_]/g, '')));
+    if (idx < 0) return;
+    const si = o.geometry.attributes.skinIndex;
+    const sw = o.geometry.attributes.skinWeight;
+    if (!si || !sw) return;
+    for (let i = 0; i < si.count; i++) {
+      si.setX(i, idx); si.setY(i, 0); si.setZ(i, 0); si.setW(i, 0);
+      sw.setX(i, 1); sw.setY(i, 0); sw.setZ(i, 0); sw.setW(i, 0);
+    }
+    si.needsUpdate = true;
+    sw.needsUpdate = true;
+  });
+}
+
 function onModelLoaded(gltf) {
   model = gltf.scene;
+  bindHairToHead(model);
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   model.traverse((o) => {
     if (!o.isMesh) return;

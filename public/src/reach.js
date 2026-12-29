@@ -51,8 +51,8 @@ const SIT = {
   footPitch: -0.55,                   // つま先を上げる [rad]
   footYaw: 0.30,                      // つま先を外へ [rad]
   handAlong: 0.42,                    // 手首を置く太腿上の位置（股関節→膝の割合）
-  handUp: 0.162,                      // 太腿の中心から上へ（カプセル半径＋手の厚み）[m]
-  handOut: 0.045,                     // 外へ [m]
+  handUp: 0.148,                      // 太腿の中心から上へ（太腿の面に手のひらが接する高さ）[m]
+  handOut: 0.022,                     // 外へ [m]
   elbowPole: [0.8, -0.2, -0.6],       // 肘を向ける方向（外・下・後ろ）。x は左右で反転
 };
 
@@ -520,7 +520,10 @@ export class ReachSolver {
       const mW = new THREE.Matrix4().makeBasis(fW, pW, new THREE.Vector3().crossVectors(fW, pW));
       const mR = new THREE.Matrix4().makeBasis(r.rest.f, r.rest.palm, new THREE.Vector3().crossVectors(r.rest.f, r.rest.palm));
       const qW = new THREE.Quaternion().setFromRotationMatrix(mW).multiply(new THREE.Quaternion().setFromRotationMatrix(mR).invert());
-      const foreWorld = Qp.clone().multiply(armQ);
+      // 手のローカル回転は前腕（上腕＋肘の屈曲）に対する相対なので、
+      // 上腕だけでなく肘の屈曲も含めた前腕のワールド回転の逆行列を掛ける
+      const elbowQ = new THREE.Quaternion().setFromAxisAngle(r.elbowAxis, s.restArms[k].elbow);
+      const foreWorld = Qp.clone().multiply(armQ).multiply(elbowQ);
       s.restArms[k].handQ.copy(foreWorld.invert().multiply(qW));
     }
 
@@ -740,7 +743,8 @@ export class ReachSolver {
     r.arm.quaternion.copy(armQ);
     this.poseHand(sideKey, r, elbowRad);
     if (displayOnly) {
-      const foreWorld = Qp.clone().multiply(armQ);
+      // 肘を動かしても手のワールド姿勢は変えない（前腕の屈曲・回旋ぶんまで含めて逆算）
+      const foreWorld = Qp.clone().multiply(armQ).multiply(r.foreArm.quaternion);
       r.hand.quaternion.copy(foreWorld.invert().multiply(handWorld0));
     } else {
       armS.armQ.copy(armQ);
@@ -1510,9 +1514,15 @@ export class ReachSolver {
       this.updateWorld();
       // 腕・手が体に埋まらないよう、回転だけ（肩の位置は動かさず）外へ逃がす。
       // IK の保持状態には書き戻さず、表示のときだけ補正する。
-      for (const k of ['left', 'right']) this.avoidArmPenetration(k, 10, true);
-      for (const k of ['left', 'right']) this.resolveElbowClearance(k, true);
-      for (const k of ['left', 'right']) this.avoidArmPenetration(k, 4, true);
+      // ただしリラックス姿勢で太腿の上に置いたままの腕は、太腿に触れているのが正常なので
+      // 補正しない（補正すると手が太腿から浮き上がってしまう）。
+      for (const k of ['left', 'right']) {
+        const arm = this.arms[k];
+        if (!arm.relaxArmSet && this.relaxW > 0.5) continue;
+        this.avoidArmPenetration(k, 10, true);
+        this.resolveElbowClearance(k, true);
+        this.avoidArmPenetration(k, 4, true);
+      }
     } else {
       c.neck.quaternion.identity();
       c.head.quaternion.identity();
