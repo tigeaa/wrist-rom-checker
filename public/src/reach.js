@@ -51,8 +51,8 @@ const SIT = {
   footPitch: -0.55,                   // つま先を上げる [rad]
   footYaw: 0.30,                      // つま先を外へ [rad]
   handAlong: 0.42,                    // 手首を置く太腿上の位置（股関節→膝の割合）
-  handUp: 0.075,                      // 太腿の面から上へ [m]
-  handOut: 0.015,                     // 外へ [m]
+  handUp: 0.162,                      // 太腿の中心から上へ（カプセル半径＋手の厚み）[m]
+  handOut: 0.045,                     // 外へ [m]
   elbowPole: [0.8, -0.2, -0.6],       // 肘を向ける方向（外・下・後ろ）。x は左右で反転
 };
 
@@ -111,6 +111,20 @@ const _p1 = new THREE.Vector3();
 const _p2 = new THREE.Vector3();
 const _p3 = new THREE.Vector3();
 const _p4 = new THREE.Vector3();
+// 衝突回避専用スクラッチ（DLS の途中で使う _qp/_q 等を上書きしない）
+const _cWrist = new THREE.Vector3();
+const _cTip = new THREE.Vector3();
+const _cFore = new THREE.Vector3();
+const _cSh = new THREE.Vector3();
+const _cClav = new THREE.Vector3();
+const _cPush = new THREE.Vector3();
+const _cPt = new THREE.Vector3();
+const _cCp = new THREE.Vector3();
+const _cDir = new THREE.Vector3();
+const _cAxis = new THREE.Vector3();
+const _cArmQ = new THREE.Quaternion();
+const _cForeQ = new THREE.Quaternion();
+const _cHandQ = new THREE.Quaternion();
 
 function setEuler(bone, e) {
   _eul.set(e.x, e.y, e.z, EULER);
@@ -158,7 +172,6 @@ export class ReachSolver {
     // 鎖骨ボーンのレスト位置（Mixamo では親に対するオフセットを持つ）
     this.clavRest = { left: rig.left.clav.position.clone(), right: rig.right.clav.position.clone() };
     // 貫通回避のために鎖骨へ加えた平行移動（レスト位置からの相対値、スナップショットで補間する）
-    this.clavOff = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 
     this.root = new THREE.Vector3();
     this.slide = new THREE.Vector3();
@@ -250,7 +263,6 @@ export class ReachSolver {
     this.restArms = { left: neutralRestArm(), right: neutralRestArm() };
     this.metrics = { armDeg: 0, elbowDeg: 0, bendDeg: 0, squatCm: 0, stanceCm: 0, lookDeg: 0, slideCm: 0, relax: 0 };
     for (const k of ['left', 'right']) {
-      this.clavOff[k].set(0, 0, 0);
       this.rig[k].clav.position.copy(this.clavRest[k]);
     }
   }
@@ -278,7 +290,6 @@ export class ReachSolver {
       lookPitch: this.lookPitch,
       lookYaw: this.lookYaw,
       relaxW: this.relaxW,
-      clavOff: { left: this.clavOff.left.clone(), right: this.clavOff.right.clone() },
       restArms: { left: cloneRestArm(this.restArms.left), right: cloneRestArm(this.restArms.right) },
     };
   }
@@ -299,7 +310,6 @@ export class ReachSolver {
       lookPitch: 0,
       lookYaw: 0,
       relaxW: 0,
-      clavOff: { left: new THREE.Vector3(), right: new THREE.Vector3() },
       restArms: { left: neutralRestArm(), right: neutralRestArm() },
     };
   }
@@ -354,7 +364,6 @@ export class ReachSolver {
     this.lookPitch = a.lookPitch + (b.lookPitch - a.lookPitch) * t;
     this.lookYaw = a.lookYaw + (b.lookYaw - a.lookYaw) * t;
     this.relaxW = a.relaxW + (b.relaxW - a.relaxW) * t;
-    for (const k of ['left', 'right']) this.clavOff[k].lerpVectors(a.clavOff[k], b.clavOff[k], t);
     for (const k of ['left', 'right']) {
       this.restArms[k].armQ.slerpQuaternions(a.restArms[k].armQ, b.restArms[k].armQ, t);
       this.restArms[k].elbow = a.restArms[k].elbow + (b.restArms[k].elbow - a.restArms[k].elbow) * t;
@@ -535,19 +544,19 @@ export class ReachSolver {
         r: radius,
       });
     };
-    // 骨盤 → 脊柱 → 頸椎 → 頭
-    seg(c.hips, c.spine[0], 0.115);
-    seg(c.spine[0], c.spine[1], 0.105);
-    seg(c.spine[1], c.spine[2], 0.095);
-    seg(c.spine[2], c.neck, 0.075);
-    seg(c.neck, c.head, 0.085);
+    // 骨盤 → 脊柱 → 頸椎 → 頭（実際の体表に合わせた半径）
+    seg(c.hips, c.spine[0], 0.128);
+    seg(c.spine[0], c.spine[1], 0.132);
+    seg(c.spine[1], c.spine[2], 0.115);
+    seg(c.spine[2], c.neck, 0.090);
+    seg(c.neck, c.head, 0.092);
     for (const k of ['left', 'right']) {
       const r = this.rig[k];
-      seg(r.clav, r.arm, 0.062);
-      seg(r.arm, r.foreArm, 0.048);
-      seg(r.foreArm, r.hand, 0.038);
-      seg(this.legs[k].upLeg, this.legs[k].leg, 0.075);
-      seg(this.legs[k].leg, this.legs[k].foot, 0.058);
+      seg(r.clav, r.arm, 0.065);
+      seg(r.arm, r.foreArm, 0.052);
+      seg(r.foreArm, r.hand, 0.042);
+      seg(this.legs[k].upLeg, this.legs[k].leg, 0.082);
+      seg(this.legs[k].leg, this.legs[k].foot, 0.052);
     }
     this._colliders = list;
     this._armIdx = { left: 5, right: 10 };
@@ -588,42 +597,338 @@ export class ReachSolver {
     return pushed;
   }
 
-  // 手首の位置が体（胴体・頭・脚・腕）に埋まっているなら外へ逃がす。
-  // 触れてもよいが、貫通はしない：表面 + 手首の太さぶんまで押し出す。
-  // 押し出した移動量のぶんだけ腕全体を平行移動させる（鎖骨を同じ量だけ動かす）。
-  resolveBodyPenetration(sideKey) {
+  // 掴んだ点 p を「手全体（手首・手のひら・指先）が体の外側に収まる」位置へ押し出す。
+  // 手首だけを逃がすと指先が胴体や太腿へ突き抜けるため、手の局部オフセットも同時に検査する。
+  pushHandTargetOutOfBody(p, sideKey, gLocal) {
     const r = this.rig[sideKey];
     this.buildColliders();
     const cols = this._colliders;
     const skip = this._armIdx[sideKey];
-    const before = r.hand.getWorldPosition(_p2);
-    const p = _p1.copy(before);
-    const rad = 0.036;
-    for (let it = 0; it < 6; it++) {
-      for (let j = 0; j < cols.length; j++) {
-        // 自分の腕のカプセルは手首を含むので対象外
-        if (j >= skip && j < skip + 3) continue;
-        const col = cols[j];
-        const dist = ReachSolver.closestOnSegment(p, col.a, col.b, _k);
-        const minD = col.r + rad;
-        if (dist < minD) {
-          _d.subVectors(p, _k);
-          if (_d.lengthSq() < 1e-10) _d.set(0, 0, 1);
-          _d.normalize();
-          p.addScaledVector(_d, minD - dist);
+    r.hand.getWorldQuaternion(_cHandQ);
+    const wOff = _cPt.copy(gLocal).negate().applyQuaternion(_cHandQ);
+    const tipOff = r.rest.tip.clone().sub(gLocal).applyQuaternion(_cHandQ);
+    const midOff = tipOff.clone().multiplyScalar(0.5).addScaledVector(wOff, 0.5);
+    const checks = [
+      { off: new THREE.Vector3(), rad: 0.032 }, // 掴んだ点
+      { off: wOff.clone(), rad: 0.038 },        // 手首
+      { off: midOff, rad: 0.028 },              // 手のひら
+      { off: tipOff, rad: 0.018 },              // 指先
+    ];
+    let moved = 0;
+    for (let it = 0; it < 8; it++) {
+      let worst = 0;
+      _cPush.set(0, 0, 0);
+      for (const q of checks) {
+        _cPt.copy(p).add(q.off);
+        for (let j = 0; j < cols.length; j++) {
+          if (j >= skip && j < skip + 3) continue;
+          const col = cols[j];
+          const dist = ReachSolver.closestOnSegment(_cPt, col.a, col.b, _cCp);
+          const minD = col.r + q.rad;
+          if (dist < minD) {
+            _cDir.subVectors(_cPt, _cCp);
+            if (_cDir.lengthSq() < 1e-10) _cDir.set(0, 0, 1);
+            _cDir.normalize();
+            const d = minD - dist;
+            _cPush.addScaledVector(_cDir, d);
+            worst = Math.max(worst, d);
+          }
         }
       }
+      if (worst < 1e-4) break;
+      const len = _cPush.length();
+      if (len < 1e-6) break;
+      _cPush.multiplyScalar(Math.min(worst, 0.06) / len);
+      p.add(_cPush);
+      moved += _cPush.length();
     }
-    const dx = p.x - before.x, dy = p.y - before.y, dz = p.z - before.z;
-    if (dx * dx + dy * dy + dz * dz < 1e-10) return 0;
-    r.clav.position.x += dx;
-    r.clav.position.y += dy;
-    r.clav.position.z += dz;
-    this.clavOff[sideKey].x += dx;
-    this.clavOff[sideKey].y += dy;
-    this.clavOff[sideKey].z += dz;
+    return moved;
+  }
+
+  // 腕の各サンプル点と体の全カプセルとの最小すき間 [m]（負ならめり込み）
+  // S=肩, W=手首, E=肘, handPts=[{P,rad}]（掴んだ点・手首・手のひら・指先）
+  armClearance(S, W, E, handPts, cols, skip) {
+    const pts = [
+      ...handPts,
+      { P: _cPt.copy(E), rad: 0.030 },
+      { P: _cDir.copy(E).lerp(W, 0.5), rad: 0.032 },
+      { P: _cPush.copy(S).lerp(E, 0.5), rad: 0.044 },
+      { P: _cAxis.copy(S).lerp(E, 0.85), rad: 0.040 },
+    ];
+    // 上記スクラッチは pts に保持したまま使い回せないため、計算用に別の点を取る
+    let worst = 1e9;
+    for (const q of pts) {
+      const p = q.P.clone();
+      for (let j = 0; j < cols.length; j++) {
+        if (j >= skip && j < skip + 3) continue;
+        const col = cols[j];
+        const clr = ReachSolver.closestOnSegment(p, col.a, col.b, _cCp) - col.r - q.rad;
+        if (clr < worst) worst = clr;
+      }
+    }
+    return worst;
+  }
+
+  // 肩 S と手首 W を固定したとき、肘が取りうる円（2 ボーン IK）の基底を返す
+  elbowCircle(sideKey, S, W, E0) {
+    const r = this.rig[sideKey];
+    const L1 = r.rest.SH.distanceTo(r.rest.FA);
+    const L2 = r.rest.FA.distanceTo(r.rest.W);
+    const dvec = _cDir.subVectors(W, S);
+    const d = dvec.length();
+    if (d < 1e-5 || d > L1 + L2 || d < Math.abs(L1 - L2)) return null;
+    const dir = dvec.clone().normalize();
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    const C = S.clone().addScaledVector(dir, a);
+    const u = E0.clone().sub(C);
+    u.addScaledVector(dir, -u.dot(dir));
+    if (u.lengthSq() < 1e-9) u.set(0, 1, 0).addScaledVector(dir, -dir.y);
+    u.normalize();
+    const v = new THREE.Vector3().crossVectors(dir, u).normalize();
+    return { C, u, v, h, dir, d, L1, L2 };
+  }
+
+  // 肘円上のうち、いまの肘から最小限の回転で体を左上角抜ける位置を探す
+  // （すき間最大を選ぶと腕が 180° 裏返って不自然になるため、まず「届く範囲で最も近い解」を優先する）
+  bestElbowOnCircle(sideKey, S, W, E0, handPts, cols, skip, samples = 24) {
+    const cir = this.elbowCircle(sideKey, S, W, E0);
+    if (!cir || cir.h < 0.004) return null;
+    let best = null;
+    let nearest = null;
+    const maxTurn = (75 * Math.PI) / 180;
+    for (let k = 0; k < samples; k++) {
+      const raw = (k / samples) * Math.PI * 2;
+      const th = raw > Math.PI ? raw - Math.PI * 2 : raw; // -π..π
+      if (Math.abs(th) > maxTurn) continue;
+      const E = cir.C.clone()
+        .addScaledVector(cir.u, Math.cos(th) * cir.h)
+        .addScaledVector(cir.v, Math.sin(th) * cir.h);
+      const clr = this.armClearance(S, W, E, handPts, cols, skip);
+      const cand = { E, clearance: clr, theta: th };
+      if (clr >= 0.0005 && (!nearest || Math.abs(th) < Math.abs(nearest.theta))) nearest = cand;
+      if (!best || clr > best.clearance) best = cand;
+    }
+    return nearest || best;
+  }
+
+  // 肘位置 E を実現するよう上腕・前腕・手の姿勢を解析的に置き直す（肩位置は動かさない）
+  setElbowOnCircle(sideKey, E, displayOnly = false) {
+    const r = this.rig[sideKey];
+    const armS = this.armState(sideKey);
+    const S = r.arm.getWorldPosition(new THREE.Vector3());
+    const W = r.hand.getWorldPosition(new THREE.Vector3());
+    const Qp = r.clav.getWorldQuaternion(new THREE.Quaternion());
+    const qpInv = Qp.clone().invert();
+    const uW = E.clone().sub(S).normalize();
+    const vW = W.clone().sub(E).normalize();
+    const dArm = r.rest.FA.clone().sub(r.rest.SH).normalize();
+    const armQ = qpInv.clone().multiply(new THREE.Quaternion().setFromUnitVectors(dArm, uW));
+    const hingeNow = r.elbowAxis.clone().applyQuaternion(Qp).applyQuaternion(armQ);
+    const hingeWant = new THREE.Vector3().crossVectors(uW, vW).normalize();
+    const roll = Math.atan2(
+      new THREE.Vector3().crossVectors(hingeNow, hingeWant).dot(uW),
+      hingeNow.dot(hingeWant)
+    );
+    armQ.premultiply(new THREE.Quaternion().setFromAxisAngle(
+      uW.clone().applyQuaternion(qpInv).normalize(), roll
+    ));
+    const gamma0 = Math.acos(clamp(dArm.dot(r.rest.f), -1, 1));
+    const gamma = Math.acos(clamp(uW.dot(vW), -1, 1));
+    const elbowRad = clamp(gamma - gamma0, LIM.elbow[0], LIM.elbow[1]);
+    const handWorld0 = r.hand.getWorldQuaternion(new THREE.Quaternion());
+    r.arm.quaternion.copy(armQ);
+    this.poseHand(sideKey, r, elbowRad);
+    if (displayOnly) {
+      const foreWorld = Qp.clone().multiply(armQ);
+      r.hand.quaternion.copy(foreWorld.invert().multiply(handWorld0));
+    } else {
+      armS.armQ.copy(armQ);
+      armS.elbow = elbowRad;
+    }
     this.updateWorld();
-    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  // DLS では脱出できない「腕が脚を貫く」姿勢を、肘円上で解析的に逃がす
+  resolveElbowClearance(sideKey, displayOnly = false) {
+    this.updateWorld();
+    const cols = this.buildColliders();
+    const skip = this._armIdx[sideKey];
+    const r = this.rig[sideKey];
+    const S = r.arm.getWorldPosition(new THREE.Vector3());
+    const W = r.hand.getWorldPosition(new THREE.Vector3());
+    const E0 = r.foreArm.getWorldPosition(new THREE.Vector3());
+    const qH = r.hand.getWorldQuaternion(new THREE.Quaternion());
+    const tipOff = r.rest.tip.clone().sub(r.rest.W).applyQuaternion(qH);
+    const handPts = [
+      { P: W.clone(), rad: 0.036 },
+      { P: W.clone().lerp(W.clone().add(tipOff), 0.5), rad: 0.026 },
+      { P: W.clone().add(tipOff), rad: 0.018 },
+    ];
+    const current = this.armClearance(S, W, E0, handPts, cols, skip);
+    if (current >= 0.001) return false;
+    const best = this.bestElbowOnCircle(sideKey, S, W, E0, handPts, cols, skip, 36);
+    if (!best || best.clearance <= current + 0.001 || Math.abs(best.theta) < (12 * Math.PI) / 180) return false;
+    this.setElbowOnCircle(sideKey, best.E, displayOnly);
+    return true;
+  }
+
+  // いまの姿勢での腕・手の体との最小すき間 [m]（負ならめり込み）
+  armClearanceWorld(sideKey) {
+    this.updateWorld();
+    const cols = this.buildColliders();
+    const skip = this._armIdx[sideKey];
+    const r = this.rig[sideKey];
+    const S = r.arm.getWorldPosition(new THREE.Vector3());
+    const W = r.hand.getWorldPosition(new THREE.Vector3());
+    const E = r.foreArm.getWorldPosition(new THREE.Vector3());
+    const qH = r.hand.getWorldQuaternion(new THREE.Quaternion());
+    const tipOff = r.rest.tip.clone().sub(r.rest.W).applyQuaternion(qH);
+    const handPts = [
+      { P: W.clone(), rad: 0.036 },
+      { P: W.clone().lerp(W.clone().add(tipOff), 0.5), rad: 0.026 },
+      { P: W.clone().add(tipOff), rad: 0.018 },
+    ];
+    return this.armClearance(S, W, E, handPts, cols, skip);
+  }
+
+  // 腕・手が体へめり込まないよう、肩の位置は一切動かさずに
+  // 肩／鎖骨／肘／手首の「回転」だけで外へ逃がす（肩が引き剥がれて伸びるのを防ぐ）。
+  avoidArmPenetration(sideKey, iterations = 8, displayOnly = false) {
+    const r = this.rig[sideKey];
+    const armS = this.armState(sideKey);
+    const skip = this._armIdx[sideKey];
+    for (let it = 0; it < iterations; it++) {
+      this.updateWorld();
+      this.buildColliders();
+      const cols = this._colliders;
+      r.hand.getWorldQuaternion(_cHandQ);
+      r.arm.getWorldQuaternion(_cArmQ);
+      r.foreArm.getWorldQuaternion(_cForeQ);
+      r.hand.getWorldPosition(_cWrist);
+      r.foreArm.getWorldPosition(_cFore);
+      r.arm.getWorldPosition(_cSh);
+      r.clav.getWorldPosition(_cClav);
+      const tip = _cPt.copy(r.rest.tip).sub(r.rest.W).applyQuaternion(_cHandQ).add(_cWrist).clone();
+      const mid = _cWrist.clone().lerp(tip, 0.5);
+      const foreMid = _cFore.clone().lerp(_cWrist, 0.5);
+      const upperMid = _cSh.clone().lerp(_cFore, 0.5);
+      const upperEnd = _cSh.clone().lerp(_cFore, 0.85);
+      const pts = [
+        { P: _cWrist, rad: 0.036, hand: true },
+        { P: mid, rad: 0.026, hand: true },
+        { P: tip, rad: 0.018, hand: true },
+        { P: _cFore, rad: 0.030 },
+        { P: foreMid, rad: 0.032 },
+        { P: upperMid, rad: 0.044 },
+        { P: upperEnd, rad: 0.040 },
+      ];
+      // めり込んだ全点を同時に小さく修正する（点数で割って各関節の補正が足し算で暴れないようにする）
+      const tasks = [];
+      for (const pt of pts) {
+        _cPush.set(0, 0, 0);
+        for (let j = 0; j < cols.length; j++) {
+          if (j >= skip && j < skip + 3) continue;
+          const col = cols[j];
+          const dist = ReachSolver.closestOnSegment(pt.P, col.a, col.b, _cCp);
+          const minD = col.r + pt.rad;
+          if (dist < minD) {
+            _cDir.subVectors(pt.P, _cCp);
+            if (_cDir.lengthSq() < 1e-10) _cDir.set(0, 0, 1);
+            _cDir.normalize();
+            _cPush.addScaledVector(_cDir, minD - dist);
+          }
+        }
+        const mag = _cPush.length();
+        if (mag > 1e-4) tasks.push({ P: pt.P.clone(), push: _cPush.clone(), hand: !!pt.hand });
+      }
+      if (!tasks.length) break;
+      const scale = 1 / Math.sqrt(tasks.length);
+      for (const t of tasks) {
+        const mag = t.push.length();
+        t.push.multiplyScalar((Math.min(mag, 0.025) / mag) * scale);
+        this._collisionStep(t.P, t.push, sideKey, r, armS, t.hand, displayOnly,
+          _cForeQ, _cArmQ, _cSh, _cFore, _cClav, _cWrist);
+      }
+    }
+  }
+
+  // 1 つのめり込みベクトルを、回転自由度だけの DLS で解いて適用する
+  _collisionStep(P, push, sideKey, r, armS, useHand, displayOnly, foreQ, armQ, sh, el, clavP, wr) {
+    const cols = [];
+    const add = (ax, org, w, meta) => {
+      const rx = P.x - org.x, ry = P.y - org.y, rz = P.z - org.z;
+      // ax はこのあと上書きされる共用ベクトルなので、成分を数値でコピーする
+      const axX = ax.x, axY = ax.y, axZ = ax.z;
+      cols.push({
+        jx: axY * rz - axZ * ry,
+        jy: axZ * rx - axX * rz,
+        jz: axX * ry - axY * rx,
+        w, meta,
+      });
+    };
+    if (useHand) {
+      this._axis.copy(r.rest.eFlex).applyQuaternion(foreQ);
+      add(this._axis, wr, 0.7, { k: 'wrist', ch: 'flexExt' });
+      this._axis.copy(r.rest.eDev).applyQuaternion(foreQ);
+      add(this._axis, wr, 0.7, { k: 'wrist', ch: 'dev' });
+    }
+    this._axis.copy(r.elbowAxis).applyQuaternion(armQ).normalize();
+    add(this._axis, el, 0.45, { k: 'elbow' });
+    for (let ax = 0; ax < 3; ax++) add(AX[ax], sh, 0.65, { k: 'arm', ax });
+    for (let ax = 0; ax < 3; ax++) add(AX[ax], clavP, 0.35, { k: 'clav', ax });
+
+    const l2 = 0.002;
+    let a00 = l2, a01 = 0, a02 = 0, a11 = l2, a12 = 0, a22 = l2;
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (const c of cols) {
+      const w = c.w;
+      a00 += w * c.jx * c.jx; a01 += w * c.jx * c.jy; a02 += w * c.jx * c.jz;
+      a11 += w * c.jy * c.jy; a12 += w * c.jy * c.jz; a22 += w * c.jz * c.jz;
+      b0 += w * c.jx * push.x; b1 += w * c.jy * push.y; b2 += w * c.jz * push.z;
+    }
+    const c00 = a11 * a22 - a12 * a12;
+    const c01 = a02 * a12 - a01 * a22;
+    const c02 = a01 * a12 - a02 * a11;
+    const c11 = a00 * a22 - a02 * a02;
+    const c12 = a01 * a02 - a00 * a12;
+    const c22 = a00 * a11 - a01 * a01;
+    const det = a00 * c00 + a01 * c01 + a02 * c02;
+    if (Math.abs(det) < 1e-18) return;
+    const inv = 1 / det;
+    const yx = (c00 * b0 + c01 * b1 + c02 * b2) * inv;
+    const yy = (c01 * b0 + c11 * b1 + c12 * b2) * inv;
+    const yz = (c02 * b0 + c12 * b1 + c22 * b2) * inv;
+    const ang = this.angles[sideKey];
+    for (const c of cols) {
+      const d = c.w * (c.jx * yx + c.jy * yy + c.jz * yz);
+      const m = c.meta;
+      if (m.k === 'wrist') {
+        if (displayOnly) {
+          // 表示専用：リラックス姿勢など IK 角とは別の手の向きを壊さず、微小回転だけ足す
+          this._axis.copy(m.ch === 'flexExt' ? r.rest.eFlex : r.rest.eDev).applyQuaternion(foreQ);
+          applyQuatDelta(r.hand, this._axis, clamp(d, -0.012, 0.012), LIM.armSwing);
+        } else {
+          setSigned(ang, m.ch, signedOf(ang, m.ch) + deg(clamp(d, -0.012, 0.012)));
+          this.applyWrist(r, ang);
+        }
+      } else if (m.k === 'elbow') {
+        const d2 = clamp(d, -0.015, 0.015);
+        if (displayOnly) {
+          this._axis.copy(r.elbowAxis).applyQuaternion(armQ).normalize();
+          applyQuatDelta(r.foreArm, this._axis, d2, LIM.armSwing);
+        } else {
+          armS.elbow = clamp(armS.elbow + d2, LIM.elbow[0], LIM.elbow[1]);
+          this.applyForeArm(r, sideKey, armS.elbow);
+        }
+      } else if (m.k === 'arm') {
+        applyQuatDelta(r.arm, AX[m.ax], clamp(d, -0.018, 0.018), LIM.armSwing);
+        if (!displayOnly) armS.armQ.copy(r.arm.quaternion);
+      } else if (m.k === 'clav') {
+        const e2 = displayOnly ? { ...armS.clavE } : armS.clavE;
+        applyEulerDelta(r.clav, e2, AX[m.ax], clamp(d, -0.010, 0.010), LIM.clav);
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -657,6 +962,11 @@ export class ReachSolver {
         _e.subVectors(target, P);
         if (_e.lengthSq() < 1e-8) return;
         this.step(_e, P, a, r, mode, sideKey);
+        // ターゲットへ引っ張りながら、同時に体へのめり込みを回転だけで解く
+        // （回旋ドラッグ中は IK 状態を書き換えない）
+        this.avoidArmPenetration(sideKey, 1, lockWrist);
+        // DLS が局所解で詰まったときは肘円上で解析的に逃がし、次の反復で手を再調整する
+        if (!lockWrist && it % 4 === 3 && mode !== 'wrist') this.resolveElbowClearance(sideKey);
       }
     };
 
@@ -694,8 +1004,9 @@ export class ReachSolver {
       this.clampRootForLegs();
     }
 
-    // 腕が体に触れた／めり込みかけたぶんを押し戻す（貫通を防ぐ）
-    this.pushArmsOutOfBody();
+    // 最後に残っためり込みだけを回転で仕上げる（肩の位置は動かさない）
+    this.avoidArmPenetration(sideKey, 12, lockWrist);
+    if (!lockWrist) this.resolveElbowClearance(sideKey);
 
     this.updateWorld();
     P.copy(gLocal);
@@ -706,60 +1017,6 @@ export class ReachSolver {
     return this.lastError;
   }
 
-  // 両腕（上腕・前腕・手首）が体や反対側の腕にめり込んだぶんを押し戻す。
-  // 上腕の付け根（肩）の位置を押し出し量ぶん動かすことで、腕全体を外へ逃がす。
-  pushArmsOutOfBody() {
-    this.updateWorld();
-    this.buildColliders();
-    const cols = this._colliders;
-    const n = cols.length;
-    const armIdx = this._armIdx;
-    const pts = [
-      { t: 0, rad: 0.036 },    // 手首（手の付け根）
-      { t: 0, rad: 0.026 },    // 肘（前腕の付け根）
-      { t: 0.55, rad: 0.040 }, // 上腕の中ほど
-    ];
-    let moved = 0;
-    for (let pass = 0; pass < 2; pass++) {
-      for (const k of ['left', 'right']) {
-        const r = this.rig[k];
-        const idx = armIdx[k];
-        const bones = [r.hand, r.foreArm, r.arm];
-        for (let q = 0; q < pts.length; q++) {
-          const pt = pts[q];
-          bones[q].getWorldPosition(_p1);
-          if (q === 2) {
-            r.foreArm.getWorldPosition(_p2);
-            _p1.lerp(_p2, pt.t);
-          }
-          const before = _p4.copy(_p1);
-          for (let j = 0; j < n; j++) {
-            // 自分の腕のカプセルは自分自身と交差するので対象外
-            if (j >= idx && j < idx + 3) continue;
-            const col = cols[j];
-            const dist = ReachSolver.closestOnSegment(_p1, col.a, col.b, _k);
-            const minD = col.r + pt.rad;
-            if (dist < minD) {
-              _d.subVectors(_p1, _k);
-              if (_d.lengthSq() < 1e-10) _d.set(0, 0, 1);
-              _d.normalize();
-              _p1.addScaledVector(_d, minD - dist);
-            }
-          }
-          const px = _p1.x - before.x, py = _p1.y - before.y, pz = _p1.z - before.z;
-          const d2 = px * px + py * py + pz * pz;
-          if (d2 > 1e-10) {
-            // 肩の付け根を押し出し量ぶん動かし、腕全体を外へ逃がす
-            r.clav.position.x += px; r.clav.position.y += py; r.clav.position.z += pz;
-            this.clavOff[k].x += px; this.clavOff[k].y += py; this.clavOff[k].z += pz;
-            moved += Math.sqrt(d2);
-            this.updateWorld();
-          }
-        }
-      }
-    }
-    return moved;
-  }
 
   // 両手を同時に追従させる。items: [{ side, target:Vector3, gLocal:Vector3 }]
   // 同じ体（骨盤・脊柱・ルート）で 2 つのターゲットを同時に満たす。
@@ -797,6 +1054,12 @@ export class ReachSolver {
         this.step(s1.e, s1.P, s1.a, s1.r, mode, s1.sideKey, {
           e: s2.e, P: s2.P, a: s2.a, r: s2.r, sideKey: s2.sideKey,
         });
+        this.avoidArmPenetration(s1.sideKey, 1);
+        this.avoidArmPenetration(s2.sideKey, 1);
+        if (it % 4 === 3 && mode !== 'wrist') {
+          this.resolveElbowClearance(s1.sideKey);
+          this.resolveElbowClearance(s2.sideKey);
+        }
       }
     };
 
@@ -847,8 +1110,11 @@ export class ReachSolver {
       iterate(40, 'body');
     }
 
-    // 腕が体や反対側の腕にめり込んだぶんを押し戻す
-    this.pushArmsOutOfBody();
+    // 最後に残っためり込みだけを回転で仕上げる
+    this.avoidArmPenetration(s1.sideKey, 12);
+    this.avoidArmPenetration(s2.sideKey, 12);
+    this.resolveElbowClearance(s1.sideKey);
+    this.resolveElbowClearance(s2.sideKey);
 
     measure(s1);
     measure(s2);
@@ -1195,7 +1461,8 @@ export class ReachSolver {
     c.hips.position.copy(this.hipsRest).add(this.root).add(this.slide);
     setEuler(c.hips, this.hipsE);
     for (let i = 0; i < 3; i++) setEuler(c.spine[i], this.spineE[i]);
-    for (const k of ['left', 'right']) this.rig[k].clav.position.copy(this.clavRest[k]).add(this.clavOff[k]);
+    // 肩の付け根は常にレスト位置に固定する（引っ張って肩が引き剥がれないように）
+    for (const k of ['left', 'right']) this.rig[k].clav.position.copy(this.clavRest[k]);
 
     for (const k of ['left', 'right']) {
       const r = this.rig[k];
@@ -1241,10 +1508,11 @@ export class ReachSolver {
       this.updateWorld();
       this.applyLegs();
       this.updateWorld();
-      // 腕・手が体に埋まらないよう、貫通したぶんを外へ逃がす
-      // （IK で決めた腕の状態には書き戻さず、表示のときだけ補正する）
-      for (const k of ['left', 'right']) this.resolveBodyPenetration(k);
-      for (const k of ['left', 'right']) this.clavOff[k].subVectors(this.rig[k].clav.position, this.clavRest[k]);
+      // 腕・手が体に埋まらないよう、回転だけ（肩の位置は動かさず）外へ逃がす。
+      // IK の保持状態には書き戻さず、表示のときだけ補正する。
+      for (const k of ['left', 'right']) this.avoidArmPenetration(k, 10, true);
+      for (const k of ['left', 'right']) this.resolveElbowClearance(k, true);
+      for (const k of ['left', 'right']) this.avoidArmPenetration(k, 4, true);
     } else {
       c.neck.quaternion.identity();
       c.head.quaternion.identity();

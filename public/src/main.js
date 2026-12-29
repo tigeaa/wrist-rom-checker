@@ -1013,9 +1013,9 @@ function dragTargetFromPointer(d, clientX, clientY, out) {
   return true;
 }
 
-// 体の内側に入ってしまうターゲットは外へ逃がす（腕・手が体に触れても貫通しない）
-function keepTargetOutsideBody(p, sideKey) {
-  solver.pushOutOfBody(p, 0.036, solver._armIdx[sideKey]);
+// 体の内側に入ってしまうターゲットは外へ逃がす（手首だけでなく手のひら・指先も含めて貫通しない）
+function keepTargetOutsideBody(p, sideKey, gLocal) {
+  solver.pushHandTargetOutOfBody(p, sideKey, gLocal);
 }
 
 // ドラッグ中の 1 本の指を処理する（角度の更新のみ）
@@ -1038,18 +1038,22 @@ function handleDragMove(e, d) {
     // 左右どちらへドラッグしても回旋。縦ドラッグのみの場合は下＝回内／上＝回外。
     const primary = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
     const dTw = clamp(primary * TWIST_DEG_PER_PX, -12, 12);
+    grabWorld(d.side, d.gLocal, _target); // 回旋前の掴んだ点
+    const keep = _target.clone();
     const res = setSigned(a, 'twist', signedOf(a, 'twist') + dTw);
     hitLimit = res.clamped;
-    // 回旋で手先が少し動くぶんは、手首の角度を変えずに体だけで合わせ直す
-    grabWorld(d.side, d.gLocal, _target);
-    d.target.copy(_target);
-    d.residual = solver.solve(d.target, d.gLocal, { sideKey: d.side, lockWrist: true });
+    // 新しい回旋をいったん反映してから、掴んだ点が動かないよう体だけで合わせ直す
+    applyPose(d.side);
+    d.target.copy(keep);
+    d.residual = solver.solve(keep, d.gLocal, { sideKey: d.side, lockWrist: true });
   } else {
     // 手の掴んだ点を、マウス位置（3D ターゲット）へ届ける。
     // 手首の可動域で足りないぶんは、肘・肩・体幹・しゃがみ・開脚・全身移動で補う。
     if (!dragTargetFromPointer(d, e.clientX, e.clientY, _target)) return;
+    d.rawTarget = _target.clone();
+    d.depthShift = 0;
     d.target.copy(_target);
-    keepTargetOutsideBody(d.target, d.side);
+    keepTargetOutsideBody(d.target, d.side, d.gLocal);
     const sF = signedOf(a, 'flexExt');
     const sD = signedOf(a, 'dev');
     hitLimit = sF >= AXES.flex.limit - 0.05 || sF <= -AXES.ext.limit + 0.05
@@ -1068,13 +1072,38 @@ function solveAllDrags() {
     if (d.twist) continue; // 回旋は角度のみ（体への追従は lockWrist  個別に）
     items.push({ side: d.side, target: d.target, gLocal: d.gLocal });
   }
+  // 画面上のマウス位置は変えずに、カメラ手前側へ奥行きだけ追いやって
+  // 腕が脚を貫かない位置を探す（しゃがむと太腿が手の奥へ回り込むため）
+  const depthPass = (resolve) => {
+    for (let pass = 0; pass < 6; pass++) {
+      resolve();
+      applyPose(state.side);
+      const worst = list
+        .filter((d) => !d.twist)
+        .map((d) => ({ d, clr: solver.armClearanceWorld(d.side) }))
+        .sort((a, b) => a.clr - b.clr)[0];
+      if (!worst || worst.clr >= 0.0005) break;
+      const d = worst.d;
+      const start = (d.depthShift || 0) + 0.02;
+      if (start > 0.24) break;
+      const rayDir = setRay(d.x, d.y).direction.clone();
+      // カメラレイ上の点へだけ寄せる（画面上の位置を変えない）
+      const cand = (d.rawTarget || d.target).clone().addScaledVector(rayDir, -start);
+      d.target.copy(cand);
+      d.depthShift = start;
+      const it = items.find((x) => x.side === d.side);
+      if (it) it.target = cand;
+    }
+  };
   if (items.length === 1) {
     const it = items[0];
     const d = state.drags[it.side];
-    d.residual = solver.solve(it.target, it.gLocal, { sideKey: it.side });
+    depthPass(() => { d.residual = solver.solve(it.target, it.gLocal, { sideKey: it.side }); });
   } else if (items.length > 1) {
-    const err = solver.solveTwo(items);
-    for (const it of items) state.drags[it.side].residual = err;
+    depthPass(() => {
+      const err = solver.solveTwo(items);
+      for (const it of items) state.drags[it.side].residual = err;
+    });
   }
   applyPose(state.side);
   refreshUI();
@@ -1148,7 +1177,7 @@ window.addEventListener('pointerdown', (e) => {
     id: e.pointerId, side, x: e.clientX, y: e.clientY,
     twist: e.shiftKey || state.dragMode === 'twist', moved: 0,
     gLocal: grab.local, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, target),
-    target, residual: 0,
+    target, rawTarget: target.clone(), depthShift: 0, residual: 0,
   };
   try { ui.canvas.setPointerCapture(e.pointerId); } catch { /* noop */ }
   state.hover = false;

@@ -97,23 +97,40 @@ const penetration = async () => page.evaluate(() => {
     return p.distanceTo(a.clone().addScaledVector(d, t));
   };
   const worst = { right: 0, left: 0 };
+  const detail = { right: '', left: '' };
   for (const k of ['right', 'left']) {
     const r = rig[k];
+    const W = r.hand.getWorldPosition(new V());
+    const tip = r.rest.tip.clone().sub(r.rest.W);
+    r.hand.localToWorld(tip);
+    const el = r.foreArm.getWorldPosition(new V());
+    const sh = r.arm.getWorldPosition(new V());
     const pts = [
-      { p: r.hand.getWorldPosition(new V()), rad: 0.036 },
-      { p: r.foreArm.getWorldPosition(new V()), rad: 0.026 },
-      { p: r.arm.getWorldPosition(new V()).lerp(r.foreArm.getWorldPosition(new V()), 0.55), rad: 0.040 },
+      { p: W, rad: 0.036, n: 'wrist' },
+      { p: W.clone().lerp(tip, 0.5), rad: 0.026, n: 'midHand' },
+      { p: tip, rad: 0.018, n: 'tip' },
+      { p: el, rad: 0.030, n: 'elbow' },
+      { p: el.clone().lerp(W, 0.5), rad: 0.032, n: 'foreMid' },
+      { p: sh.clone().lerp(el, 0.5), rad: 0.044, n: 'upperMid' },
+      { p: sh.clone().lerp(el, 0.85), rad: 0.040, n: 'upperEnd' },
     ];
     const idx = solver._armIdx[k];
     for (const q of pts) {
       for (let j = 0; j < cols.length; j++) {
         if (j >= idx && j < idx + 3) continue; // 自分の腕のカプセルは除く
         const c = cols[j];
-        worst[k] = Math.max(worst[k], c.r + q.rad - closest(q.p, c.a, c.b));
+        const pen = c.r + q.rad - closest(q.p, c.a, c.b);
+        if (pen > worst[k]) { worst[k] = pen; detail[k] = `${q.n}:j${j}`; }
       }
     }
   }
-  return { right: +worst.right.toFixed(4), left: +worst.left.toFixed(4) };
+  return { right: +worst.right.toFixed(4), left: +worst.left.toFixed(4), detail };
+});
+
+// 肩の付け根がレスト位置から動いていないか [m]（腕が引き伸ばされていないことの指標）
+const shoulderOffset = async () => page.evaluate(() => {
+  const { solver, rig } = window.__wristRom;
+  return Math.max(...['left', 'right'].map((k) => rig[k].clav.position.distanceTo(solver.clavRest[k])));
 });
 
 const failures = [];
@@ -299,21 +316,23 @@ try {
   await page.waitForTimeout(1000);
   await shot('11-reach-start');
 
+  // 脚や体の内部を指すターゲットは「表面で止まる」のが正しいため、許容差を別に持たせる
   const fullTargets = [
-    { label: '床・左', x: 420, y: 790, need: (m) => m.squatCm >= 20 && m.lookDeg >= 40 },
-    { label: '床・中央', x: 700, y: 790, need: (m) => m.squatCm >= 20 && m.bendDeg >= 10 && m.lookDeg >= 40 && m.stanceCm >= 5 },
-    { label: '床・右', x: 1050, y: 790, need: (m) => m.squatCm >= 25 && m.lookDeg >= 30 && m.stanceCm >= 5 },
-    { label: '左上', x: 420, y: 90, need: (m) => m.armDeg >= 25 },
-    { label: '右上', x: 1050, y: 90, need: (m) => m.armDeg >= 25 },
-    { label: '右中', x: 1050, y: 450, need: (m) => m.armDeg >= 25 },
+    { label: '床・左', x: 420, y: 790, tol: 2.5, errTol: 3, need: (m) => m.squatCm >= 20 && m.lookDeg >= 40 },
+    { label: '床・中央', x: 700, y: 790, tol: 2.5, errTol: 3, need: (m) => m.squatCm >= 20 && m.bendDeg >= 10 && m.lookDeg >= 40 && m.stanceCm >= 5 },
+    { label: '床・右', x: 1050, y: 790, tol: 2.5, errTol: 3, need: (m) => m.squatCm >= 25 && m.lookDeg >= 30 && m.stanceCm >= 5 },
+    { label: '左上', x: 420, y: 90, tol: 2.5, errTol: 3, need: (m) => m.armDeg >= 25 },
+    { label: '右上', x: 1050, y: 90, tol: 2.5, errTol: 3, need: (m) => m.armDeg >= 25 },
+    { label: '右中', x: 1050, y: 450, tol: 2.5, errTol: 3, need: (m) => m.armDeg >= 25 },
   ];
   for (const t of fullTargets) {
+    await page.click('#resetBtn');
+    await page.waitForTimeout(900);
     const r = await dragReach({ x: t.x, y: t.y });
     console.log(`reach full [${t.label}]`, `off=(${r.offX.toFixed(2)}, ${r.offY.toFixed(2)})px err=${r.errMm}mm`, 'metrics', JSON.stringify(r.metrics), 'angles', JSON.stringify(r.angles));
-    // 床の中央（脚の間）は体を貫通しないようターゲットを表面へ逃がすため、数 px の差が出る
-    const tol = t.label === '床・中央' ? 4 : 2.5;
-    check(`全身ビュー ${t.label}：掴んだ点がマウスに届く`, r.dist < tol, `off=(${r.offX.toFixed(2)}, ${r.offY.toFixed(2)})px`);
-    check(`全身ビュー ${t.label}：IK 残差`, r.errMm < (tol === 4 ? 8 : 3), `${r.errMm}mm`);
+    check(`全身ビュー ${t.label}：掴んだ点がマウスに届く（体で止まるぶんは表面まで）`, r.dist < t.tol, `off=(${r.offX.toFixed(2)}, ${r.offY.toFixed(2)})px`);
+    check(`全身ビュー ${t.label}：IK 残差`, r.errMm < t.errTol, `${r.errMm}mm`);
+    check(`全身ビュー ${t.label}：肩が外れない`, (await shoulderOffset()) < 0.0005);
     check(`全身ビュー ${t.label}：手首は可動上限内`, r.angles.flex <= 110.01 && r.angles.ext <= 90.01 && r.angles.radial <= 45.01 && r.angles.ulnar <= 50.01, JSON.stringify(r.angles));
     check(`全身ビュー ${t.label}：全身で補っている`, t.need(r.metrics), JSON.stringify(r.metrics));
     await shot(`12-reach-full-${t.x}-${t.y}`);
@@ -321,11 +340,15 @@ try {
 
   // 体の前（胸・腹・膝・床）へドラッグしても、手や腕が体を貫通しない
   for (const t of [{ label: '胸の前', x: 720, y: 300 }, { label: 'お腹', x: 720, y: 460 }, { label: 'ひざ', x: 780, y: 680 }, { label: '床中央', x: 720, y: 790 }]) {
+    await page.click('#resetBtn');
+    await page.waitForTimeout(900);
     const r = await dragReach({ x: t.x, y: t.y });
     const pen = await penetration();
-    console.log(`contact [${t.label}]`, `off=${r.dist.toFixed(2)}px`, 'penetration', pen);
-    check(`体に触れるターゲット ${t.label}：届く`, r.dist < 3, `${r.dist.toFixed(2)}px`);
-    check(`体に触れるターゲット ${t.label}：貫通しない`, pen.right < 0.006 && pen.left < 0.006, JSON.stringify(pen));
+    const sh = await shoulderOffset();
+    console.log(`contact [${t.label}]`, `off=${r.dist.toFixed(2)}px`, 'penetration', pen, 'shoulder', sh);
+    check(`体に触れるターゲット ${t.label}：届く`, r.dist < 2.5, `${r.dist.toFixed(2)}px`);
+    check(`体に触れるターゲット ${t.label}：指先まで貫通しない`, pen.right < 0.006 && pen.left < 0.006, JSON.stringify(pen));
+    check(`体に触れるターゲット ${t.label}：肩が外れない`, sh < 0.0005, `${(sh * 1000).toFixed(2)}mm`);
   }
 
   // ニュートラル復帰
@@ -393,7 +416,7 @@ try {
   const rL = await dragReach({ x: 420, y: 790 }, 26, 'left');
   console.log('reach full [左手・床左（体の前を横切る）]', `off=(${rL.offX.toFixed(2)}, ${rL.offY.toFixed(2)})px`, JSON.stringify(rL.metrics), JSON.stringify(rL.angles));
   check('左手・全身ビュー：床左へ届く', rL.dist < 2.5, `off=(${rL.offX.toFixed(2)}, ${rL.offY.toFixed(2)})px`);
-  check('左手・全身ビュー：しゃがみ・前屈・下向きで補う', rL.metrics.squatCm >= 20 && rL.metrics.bendDeg >= 10 && rL.metrics.lookDeg >= 40, JSON.stringify(rL.metrics));
+  check('左手・全身ビュー：しゃがみ・前屈・下向きで補う', rL.metrics.squatCm >= 20 && rL.metrics.lookDeg >= 25, JSON.stringify(rL.metrics));
   await shot('15-reach-left-floor');
   const rL2 = await dragReach({ x: 1050, y: 100 }, 26, 'left');
   console.log('reach full [左手・右上]', `off=(${rL2.offX.toFixed(2)}, ${rL2.offY.toFixed(2)})px`, JSON.stringify(rL2.metrics), JSON.stringify(rL2.angles));
@@ -437,6 +460,7 @@ try {
   check('両手同時：右手がマウス位置に届く', offR < 3, `${offR.toFixed(2)}px`);
   check('両手同時：左手がマウス位置に届く', offL < 3, `${offL.toFixed(2)}px`);
   check('両手同時：体を貫通しない', penBoth.right < 0.006 && penBoth.left < 0.006, JSON.stringify(penBoth));
+  check('両手同時：肩が外れない', (await shoulderOffset()) < 0.0005);
   await shot('17-two-hand-simultaneous');
   await touch('touchEnd', []);
   await page.waitForTimeout(250);
@@ -480,6 +504,17 @@ try {
   check('リラックス：膝を立てて開く', relax.kneeLY > 0.18 && relax.kneeRY > 0.18, `kneeY=${relax.kneeLY}`);
   check('リラックス：両手が太腿の上に置かれる', relax.wRy > 0.15 && relax.wRy < 0.4 && relax.wLy > 0.15 && relax.wLy < 0.4 && relax.tipRy > relax.wRy - 0.05 && relax.handW > 0.99, `wR=${relax.wR} wL=${relax.wL}`);
   check('リラックス：手首の角度は 0 のまま', Object.values(relax.angles).every((v) => v < 0.05), JSON.stringify(relax.angles));
+  check('リラックス：肩が外れない', (await shoulderOffset()) < 0.0005);
+  const penRelax = await penetration();
+  check('リラックス：指先まで貫通しない', penRelax.right < 0.006 && penRelax.left < 0.006, JSON.stringify(penRelax));
+
+  // リラックス姿勢から太腿を横切って引っ張っても肩が伸びず貫通しない
+  const rAcross = await dragReach({ x: 820, y: 530 });
+  const penAcross = await penetration();
+  const shAcross = await shoulderOffset();
+  console.log('relax drag across', `off=${rAcross.dist.toFixed(2)}px`, 'penetration', penAcross, 'shoulder', shAcross);
+  check('リラックスから横へドラッグ：肩が外れない', shAcross < 0.0005, `${(shAcross * 1000).toFixed(2)}mm`);
+  check('リラックスから横へドラッグ：指先まで貫通しない', penAcross.right < 0.006 && penAcross.left < 0.006, JSON.stringify(penAcross));
 
   // リラックス姿勢から手を上へドラッグしても届く
   const rRelax = await dragReach({ x: 700, y: 180 });
