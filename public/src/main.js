@@ -43,17 +43,19 @@ const FLOOR_Y = 0.022;        // 手が接地できる高さの下限 [m]（床�
 const state = {
   side: 'right',
   basis: 'joa',
-  view: 'hand',
+  view: 'full',
   dragMode: 'wrist', // 'wrist' | 'twist'
   pose: 'stand',     // 'stand'（立ち）| 'relax'（尻餅をついて足を広げたリラックス）
   angles: { right: zeroAngles(), left: zeroAngles() },
   hover: false,
-  drag: null, // { id, x, y, twist, moved, gLocal, plane, target, residual }
+  hoverSide: null,
+  drags: {},         // side → { id, x, y, twist, moved, gLocal, plane, target, residual }
   log: [],
 };
 
 let rig = null;
-let solvers = null; // { right: ReachSolver, left: ReachSolver }
+let solver = null;   //  ReachSolver（体幹は共有、腕は側ごとに保持）
+let solvers = null;  // 互換のための参照（left / right とも同じソルバー）
 let model = null;
 let ready = false;
 let lastSummary = null;
@@ -64,6 +66,16 @@ let viewW = 1;
 let viewH = 1;
 let lastFlash = 0;
 let groundShadow = null; // 接地影（体の移動に合わせて動かす）
+
+// 現在のドラッグ（複数可贵）。複数本指で両手を同時に動かせる。
+function activeDrags() {
+  return Object.keys(state.drags).map((k) => state.drags[k]).filter(Boolean);
+}
+function primaryDrag() {
+  const list = activeDrags();
+  if (!list.length) return null;
+  return list.find((d) => d.side === state.side) || list[0];
+}
 
 /* ==========================================================================
    DOM
@@ -77,10 +89,9 @@ const ui = {
   axisGroups: $('#axisGroups'),
   panelMeta: $('#panelMeta'),
   basisSelect: $('#basisSelect'),
-  sideBtns: [...document.querySelectorAll('.side-switch button')],
-  viewBtns: [...document.querySelectorAll('.view-nav button[data-view]')],
-  dragModeBtns: [...document.querySelectorAll('.dock-seg button[data-dragmode]')],
-  poseBtns: [...document.querySelectorAll('.dock-seg button[data-pose]')],
+  gaugeToggle: $('#gaugeToggle'),
+  gaugeClose: $('#gaugeClose'),
+  relaxBtn: $('#relaxBtn'),
   resetBtn: $('#resetBtn'),
   recordBtn: $('#recordBtn'),
   exportBtn: $('#exportBtn'),
@@ -166,15 +177,6 @@ try {
 // 床（やわらかな光の輪）と接地影
 scene.add(buildFloor());
 
-const overlay = {
-  root: new THREE.Group(),
-  ring: null,
-  halo: null,
-  groups: {}, // flexExt / dev : { group, dots, def, posLim, negLim }
-  arcs: {},   // flexExt / dev : { mesh, mat, lastDeg, color }
-};
-scene.add(overlay.root);
-
 /* ==========================================================================
    テクスチャ生成（キャンバス）
    ========================================================================== */
@@ -220,40 +222,6 @@ function makeShadowTexture() {
   g.fillStyle = grad;
   g.fillRect(0, 0, w, w);
   g.restore();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeHaloTexture() {
-  const s = 192;
-  const c = document.createElement('canvas');
-  c.width = c.height = s;
-  const g = c.getContext('2d');
-  g.translate(s / 2, s / 2);
-  g.strokeStyle = 'rgba(255,255,255,0.95)';
-  g.lineWidth = 7;
-  g.shadowColor = 'rgba(255,255,255,0.9)';
-  g.shadowBlur = 16;
-  g.beginPath();
-  g.arc(0, 0, 58, 0, Math.PI * 2);
-  g.stroke();
-  g.shadowBlur = 0;
-  g.globalAlpha = 0.5;
-  g.lineWidth = 2.5;
-  g.beginPath();
-  g.arc(0, 0, 77, 0, Math.PI * 2);
-  g.stroke();
-  g.globalAlpha = 0.9;
-  g.lineWidth = 6;
-  g.lineCap = 'round';
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    g.beginPath();
-    g.moveTo(Math.cos(a) * 46, Math.sin(a) * 46);
-    g.lineTo(Math.cos(a) * 33, Math.sin(a) * 33);
-    g.stroke();
-  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -418,12 +386,13 @@ function onModelLoaded(gltf) {
   }
 
   const updateWorld = () => model.updateMatrixWorld(true);
+  // ソルバーは 1 つだけ。体幹は共有し、腕の状態は側ごとに保持する（両手を同時に動かせる）。
+  solver = new ReachSolver({ rig, core: rig.core, legs: rig.legs, angles: state.angles, side: 'right', updateWorld });
   solvers = {
-    right: new ReachSolver({ rig, core: rig.core, legs: rig.legs, angles: state.angles, side: 'right', updateWorld }),
-    left: new ReachSolver({ rig, core: rig.core, legs: rig.legs, angles: state.angles, side: 'left', updateWorld }),
+    right: solver,
+    left: solver,
   };
 
-  initOverlay();
   applyPose(state.side);
 
   ready = true;
@@ -446,8 +415,9 @@ function onModelLoaded(gltf) {
 
   // デバッグ・検証用ハンドル
   window.__wristRom = {
-    state, rig, solvers, camera, controls, scene, renderer, model,
+    state, rig, solvers, solver, camera, controls, scene, renderer, model,
     applyPose, refreshUI, computeView, hitTestHand, handGrabPoint, grabWorld, worldToScreen, setPose,
+    setSide, setView, setGaugeOpen, toggleGauge, activeDrags, solveAllDrags,
   };
 }
 
@@ -540,201 +510,7 @@ function buildRig(root) {
 
 // angles（掌屈/背屈/橈屈/尺屈/回内/回外）と全身のリーチ IK 状態をボーンへ反映
 function applyPose(sideKey) {
-  solvers[sideKey].apply(sideKey);
-}
-
-/* ==========================================================================
-   3D オーバーレイ（手首リング・可動域レール・角度アーク・ホバーハロー）
-   ========================================================================== */
-
-function initOverlay() {
-  if (overlay.ring) return; // 一度だけ構築
-
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.024, 0.0012, 10, 72),
-    new THREE.MeshBasicMaterial({ color: 0x7ff3dc, transparent: true, opacity: 0.42, depthTest: false, toneMapped: false })
-  );
-  ring.renderOrder = 25;
-  overlay.root.add(ring);
-  overlay.ring = ring;
-
-  // 各チャネルの分度器（アーク半径・目標アーク・参考値ティック）の定義
-  const defs = {
-    flexExt: { radius: 0.078, tube: 0.0021, targetTube: 0.0011, pos: 'flex', neg: 'ext' },
-    dev: { radius: 0.058, tube: 0.0018, targetTube: 0.001, pos: 'radial', neg: 'ulnar' },
-  };
-  const tickGeo = new THREE.BoxGeometry(0.016, 0.0024, 0.0022);
-  for (const [ch, def] of Object.entries(defs)) {
-    const g = new THREE.Group();
-    overlay.root.add(g);
-    // 参考値の目盛り（目標アークの終端に置く）。角度が動いているときだけフェードイン。
-    const tick = new THREE.Mesh(tickGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false, toneMapped: false }));
-    tick.renderOrder = 22;
-    g.add(tick);
-    g.visible = false;
-    overlay.groups[ch] = { group: g, def, tick, vis: 0, target: null, targetKey: null };
-    overlay.arcs[ch] = {
-      mesh: null,
-      lastDeg: 0,
-      color: null,
-      mat: new THREE.MeshBasicMaterial({ color: 0x57e6c6, transparent: true, opacity: 0.96, depthTest: false, toneMapped: false }),
-    };
-  }
-
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: makeHaloTexture(), color: 0x86f5df, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false,
-  }));
-  halo.scale.setScalar(0.105);
-  halo.renderOrder = 30;
-  halo.visible = false;
-  overlay.root.add(halo);
-  overlay.halo = halo;
-}
-
-const _bx = new THREE.Vector3();
-const _by = new THREE.Vector3();
-const _bz = new THREE.Vector3();
-const _m4 = new THREE.Matrix4();
-
-function setBasisQuaternion(q, f, axis) {
-  _bx.copy(f).normalize();
-  _bz.copy(axis).normalize();
-  _by.crossVectors(_bz, _bx).normalize();
-  _bx.crossVectors(_by, _bz).normalize();
-  _m4.makeBasis(_bx, _by, _bz);
-  q.setFromRotationMatrix(_m4);
-}
-
-function setTick(tick, radius, angleRad) {
-  tick.position.set(Math.cos(angleRad) * radius, Math.sin(angleRad) * radius, 0);
-  tick.rotation.z = angleRad;
-}
-
-function buildArcGeo(radius, tube, signedRad, perDeg = 2.2) {
-  const d = Math.abs(deg(signedRad));
-  const segs = Math.max(10, Math.ceil(d / perDeg));
-  const pts = [];
-  for (let i = 0; i <= segs; i++) {
-    const t = signedRad * (i / segs);
-    pts.push(new THREE.Vector3(Math.cos(t) * radius, Math.sin(t) * radius, 0));
-  }
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), segs, tube, 6, false);
-}
-
-function setArc(ch, signedRad, colorHex) {
-  const A = overlay.arcs[ch];
-  const d = Math.abs(deg(signedRad));
-  if (d < 0.6) {
-    if (A.mesh) A.mesh.visible = false;
-    A.lastDeg = 0;
-    return;
-  }
-  if (!A.mesh || Math.abs(d - A.lastDeg) > 0.5) {
-    if (A.mesh) {
-      overlay.groups[ch].group.remove(A.mesh);
-      A.mesh.geometry.dispose();
-      A.mesh = null;
-    }
-    const def = overlay.groups[ch].def;
-    const mesh = new THREE.Mesh(buildArcGeo(def.radius, def.tube, signedRad), A.mat);
-    mesh.renderOrder = 20;
-    mesh.frustumCulled = false;
-    overlay.groups[ch].group.add(mesh);
-    A.mesh = mesh;
-    A.lastDeg = d;
-  }
-  A.mesh.visible = true;
-  if (A.color !== colorHex) {
-    A.mat.color.setHex(colorHex);
-    A.color = colorHex;
-  }
-}
-
-const _oQ = new THREE.Quaternion();
-const _oFQ = new THREE.Quaternion();
-const _oF = new THREE.Vector3();
-const _oW = new THREE.Vector3();
-const _oAxisF = new THREE.Vector3();
-const _oAxisD = new THREE.Vector3();
-const _oTip = new THREE.Vector3();
-const _oPalm = new THREE.Vector3();
-
-function updateOverlay(now) {
-  if (!rig || !lastSummary) return;
-  model.updateMatrixWorld(true);
-  const r = rig[state.side];
-  const a = state.angles[state.side];
-  const refs = BASES[state.basis].refs;
-
-  // いまの姿勢での手首位置・手の向き・前腕（回旋込み）の向き
-  r.hand.getWorldPosition(_oW);
-  r.hand.getWorldQuaternion(_oQ);
-  r.foreArm.getWorldQuaternion(_oFQ);
-  _oF.copy(r.rest.f).applyQuaternion(_oQ);
-  _oAxisF.copy(r.rest.eFlex).applyQuaternion(_oFQ);
-  _oAxisD.copy(r.rest.eDev).applyQuaternion(_oFQ);
-
-  // 手首リング
-  const hot = state.hover || !!state.drag;
-  overlay.ring.position.copy(_oW);
-  overlay.ring.quaternion.setFromUnitVectors(AXIS_Z, _oF);
-  overlay.ring.material.opacity = hot ? 0.95 : 0.42;
-  overlay.ring.scale.setScalar(hot ? 1.14 : 1);
-
-  // 2 チャネル（屈伸・橈尺）
-  const channels = [
-    ['flexExt', _oAxisF, a.flex - a.ext],
-    ['dev', _oAxisD, a.radial - a.ulnar],
-  ];
-  for (const [ch, axis, signed] of channels) {
-    const G = overlay.groups[ch];
-    const def = G.def;
-    G.group.position.copy(_oW);
-    setBasisQuaternion(G.group.quaternion, _oF, axis);
-
-    const activeKey = signed >= 0 ? def.pos : def.neg;
-    const tone = lastSummary.axes[activeKey].tone;
-    setArc(ch, rad(signed), TONE_HEX[tone] ?? TONE_HEX.neutral);
-
-    // 動いている向きの「参考値までの目標アーク」と目盛りをフェードイン
-    const moving = Math.abs(signed) >= 0.4;
-    const want = moving ? 1 : 0;
-    G.vis += (want - G.vis) * 0.2;
-    G.group.visible = G.vis > 0.02;
-    if (moving) {
-      const dirSign = signed >= 0 ? 1 : -1;
-      const refRad = dirSign > 0 ? rad(refs[def.pos]) : -rad(refs[def.neg]);
-      const key = `${dirSign}:${Math.round(refRad * 1000)}`;
-      if (G.targetKey !== key) {
-        if (G.target) {
-          G.group.remove(G.target);
-          G.target.geometry.dispose();
-          G.target.material.dispose();
-        }
-        const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false, toneMapped: false });
-        const mesh = new THREE.Mesh(buildArcGeo(def.radius, def.targetTube, refRad, 3), mat);
-        mesh.renderOrder = 12;
-        mesh.frustumCulled = false;
-        G.group.add(mesh);
-        G.target = mesh;
-        G.targetKey = key;
-      }
-      G.target.material.opacity = 0.22 * G.vis;
-      setTick(G.tick, def.radius, refRad);
-    }
-    G.tick.material.opacity = 0.85 * G.vis;
-  }
-
-  // ホバーハロー
-  _oTip.copy(r.rest.tip).sub(r.rest.W);
-  r.hand.localToWorld(_oTip);
-  _oPalm.copy(_oTip).sub(_oW).normalize().multiplyScalar(0.07).add(_oW);
-  overlay.halo.position.copy(_oPalm);
-  const targetOp = state.hover && !state.drag ? 0.8 : 0;
-  const m = overlay.halo.material;
-  m.opacity += (targetOp - m.opacity) * 0.2;
-  overlay.halo.visible = m.opacity > 0.01;
-  overlay.halo.scale.setScalar(0.105 * (1 + Math.sin(now * 0.0045) * 0.05));
+  solver.apply(sideKey);
 }
 
 /* ==========================================================================
@@ -942,13 +718,21 @@ function updateArcChip(id, arc) {
   el.chip.dataset.tone = arc.tone;
 }
 
+// 計測対象は「いま動かしている手」。両手を同時に動かしているときは操作中の側を表示する。
+function measuredSide() {
+  const list = activeDrags();
+  if (list.length) return list.find((d) => d.side === state.side)?.side || list[0].side;
+  return state.side;
+}
+
 function refreshUI() {
   const refs = BASES[state.basis].refs;
-  const sum = summarize(state.angles[state.side], refs);
+  const side = measuredSide();
+  const sum = summarize(state.angles[side], refs);
   lastSummary = sum;
   for (const k of AXIS_ORDER) updateAxisCard(k, sum.axes[k]);
   for (const g of GROUPS) updateArcChip(g.id, sum.arcs[g.id]);
-  if (state.drag) setCallout('drag', true);
+  if (ui.panelMeta) ui.panelMeta.textContent = SIDES[side].label;
 }
 
 /* ==========================================================================
@@ -1039,52 +823,18 @@ const CALLOUT_GRAB_ICON = `<svg viewBox="0 0 18 18" fill="none" stroke="currentC
 
 let calloutMode = null;
 
+// ホバー時にだけ、短いヒントを添える（角度の数値は出さない）
 function calloutHoverHTML() {
   const twist = state.dragMode === 'twist';
   return `<div class="callout-inner"><span class="co-mode">${twist ? '前腕回旋' : '手首'}</span>`
     + `<span class="co-hint">${CALLOUT_GRAB_ICON}${twist ? 'ドラッグして前腕をひねる' : 'ドラッグした位置へ手を届ける'}</span></div>`;
 }
 
+// ドラッグ中の表示は「動かしている手」だけを示す。数値・円形ハイライトは使わない。
 function calloutDragHTML() {
-  const a = state.angles[state.side];
-  const sum = lastSummary;
-  const twist = state.drag ? state.drag.twist : state.dragMode === 'twist';
-  const items = [];
-  if (twist) {
-    items.push(a.pronation - a.supination >= 0 ? ['回内', a.pronation, 'pronation'] : ['回外', a.supination, 'supination']);
-  } else {
-    items.push(a.flex - a.ext >= 0 ? ['掌屈', a.flex, 'flex'] : ['背屈', a.ext, 'ext']);
-    items.push(a.radial - a.ulnar >= 0 ? ['橈屈', a.radial, 'radial'] : ['尺屈', a.ulnar, 'ulnar']);
-  }
-  const body = items.map(([label, val, key], i) => {
-    const tone = sum ? sum.axes[key].tone : 'neutral';
-    return `${i ? '<span class="co-sep"></span>' : ''}<span class="co-item"><span class="co-k">${label}</span><span class="co-v" data-tone="${tone}">${Math.round(val)}°</span></span>`;
-  }).join('');
-  const posture = postureItems();
-  const postureHTML = posture.length ? `<div class="callout-posture">${posture.join('<i>·</i>')}</div>` : '';
-  return `${postureHTML}<div class="callout-inner">${body}</div>`;
-}
-
-// 手首の可動域で届かず、体全体で補っている量（肩・肘・前屈・しゃがみ・開脚・視線・移動）
-function postureItems() {
-  const solver = solvers && solvers[state.side];
-  if (!solver || !solver.active) return [];
-  const m = solver.metrics;
-  const out = [];
-  if (m.relax >= 0.5) {
-    out.push('リラックス（尻餅）');
-    if (m.bendDeg >= 5) out.push(`前屈 ${Math.round(m.bendDeg)}°`);
-    if (m.armDeg >= 8) out.push(`肩 ${Math.round(m.armDeg)}°`);
-    return out;
-  }
-  if (m.armDeg >= 8) out.push(`肩 ${Math.round(m.armDeg)}°`);
-  if (Math.abs(m.elbowDeg - 40) >= 12) out.push(`肘 ${Math.round(m.elbowDeg)}°`);
-  if (m.bendDeg >= 5) out.push(`前屈 ${Math.round(m.bendDeg)}°`);
-  if (m.squatCm >= 1.5) out.push(`しゃがみ ${Math.round(m.squatCm)}cm`);
-  if (m.stanceCm >= 1) out.push(`開脚 ${Math.round(m.stanceCm)}cm`);
-  if (m.lookDeg >= 6) out.push(`下向き ${Math.round(m.lookDeg)}°`);
-  if (m.slideCm >= 2) out.push(`移動 ${Math.round(m.slideCm)}cm`);
-  return out;
+  const side = state.side;
+  return `<div class="callout-inner"><span class="co-mode">${SIDES[side].short}</span>`
+    + `<span class="co-hint">${CALLOUT_GRAB_ICON}ドラッグ中</span></div>`;
 }
 
 function setCallout(mode, force = false) {
@@ -1106,7 +856,10 @@ function updateCalloutPosition() {
     ui.callout.classList.remove('show');
     return;
   }
-  const r = rig[state.side];
+  // ドラッグ中なら動かしている手、ホバー中ならホバーしている手を追う
+  const d = primaryDrag();
+  const side = d ? d.side : (state.hoverSide || state.side);
+  const r = rig[side];
   r.hand.getWorldPosition(_anchor);
   _anchor.y += 0.05;
   toScreen(_anchor, _scr);
@@ -1166,17 +919,35 @@ function wristWorld(sideKey, out) {
 }
 
 // 手のひら〜指先を包む 3 球へのレイ距離で判定（メッシュとのレイキャストより高速で安定）
+// 返り値: 最も近い手（'right' / 'left'）または null
 function hitTestHand(clientX, clientY) {
-  if (!rig) return false;
-  const r = rig[state.side];
+  if (!rig) return null;
   const ray = setRay(clientX, clientY);
-  const W = wristWorld(state.side, _vC);
-  const tip = tipWorld(state.side, _vA);
-  const f = _vB.copy(tip).sub(W).normalize();
-  const d1 = Math.sqrt(ray.distanceSqToPoint(_vD.copy(W)));
-  const d2 = Math.sqrt(ray.distanceSqToPoint(_vD.copy(W).addScaledVector(f, 0.072)));
-  const d3 = Math.sqrt(ray.distanceSqToPoint(_vD.copy(W).addScaledVector(f, 0.132)));
-  return d1 < 0.042 || d2 < 0.062 || d3 < 0.05;
+  let best = null;
+  let bestD = Infinity;
+  for (const side of ['right', 'left']) {
+    const r = rig[side];
+    const W = wristWorld(side, _vC);
+    const tip = tipWorld(side, _vA);
+    const f = _vB.copy(tip).sub(W).normalize();
+    const d1 = Math.sqrt(ray.distanceSqToPoint(_vD.copy(W)));
+    if (d1 > 0.042) {
+      const d2 = Math.sqrt(ray.distanceSqToPoint(_vD.copy(W).addScaledVector(f, 0.072)));
+      if (d2 > 0.062) {
+        const d3 = Math.sqrt(ray.distanceSqToPoint(_vD.copy(W).addScaledVector(f, 0.132)));
+        if (d3 > 0.05) continue;
+        bestD = Math.min(bestD, d3 - 0.05);
+        best = side;
+        continue;
+      }
+      bestD = Math.min(bestD, d2 - 0.062);
+      best = side;
+      continue;
+    }
+    bestD = Math.min(bestD, d1 - 0.042);
+    best = side;
+  }
+  return best;
 }
 
 // マウス位置に最も近い「手の軸（手首→指先）上の点」を掴む。
@@ -1242,8 +1013,13 @@ function dragTargetFromPointer(d, clientX, clientY, out) {
   return true;
 }
 
-function handleDragMove(e) {
-  const d = state.drag;
+// 体の内側に入ってしまうターゲットは外へ逃がす（腕・手が体に触れても貫通しない）
+function keepTargetOutsideBody(p, sideKey) {
+  solver.pushOutOfBody(p, 0.036, solver._armIdx[sideKey]);
+}
+
+// ドラッグ中の 1 本の指を処理する（角度の更新のみ）
+function handleDragMove(e, d) {
   if (!d) return;
   const dx = e.clientX - d.x;
   const dy = e.clientY - d.y;
@@ -1253,8 +1029,7 @@ function handleDragMove(e) {
   d.moved += Math.abs(dx) + Math.abs(dy);
   if (e.shiftKey) d.twist = true;
 
-  const a = state.angles[state.side];
-  const solver = solvers[state.side];
+  const a = state.angles[d.side];
   let hitLimit = false;
 
   if (d.twist) {
@@ -1266,13 +1041,15 @@ function handleDragMove(e) {
     const res = setSigned(a, 'twist', signedOf(a, 'twist') + dTw);
     hitLimit = res.clamped;
     // 回旋で手先が少し動くぶんは、手首の角度を変えずに体だけで合わせ直す
-    d.residual = solver.solve(d.target, d.gLocal, { lockWrist: true });
+    grabWorld(d.side, d.gLocal, _target);
+    d.target.copy(_target);
+    d.residual = solver.solve(d.target, d.gLocal, { sideKey: d.side, lockWrist: true });
   } else {
     // 手の掴んだ点を、マウス位置（3D ターゲット）へ届ける。
     // 手首の可動域で足りないぶんは、肘・肩・体幹・しゃがみ・開脚・全身移動で補う。
     if (!dragTargetFromPointer(d, e.clientX, e.clientY, _target)) return;
     d.target.copy(_target);
-    d.residual = solver.solve(d.target, d.gLocal);
+    keepTargetOutsideBody(d.target, d.side);
     const sF = signedOf(a, 'flexExt');
     const sD = signedOf(a, 'dev');
     hitLimit = sF >= AXES.flex.limit - 0.05 || sF <= -AXES.ext.limit + 0.05
@@ -1280,50 +1057,78 @@ function handleDragMove(e) {
   }
 
   if (hitLimit) flashLimit();
+}
+
+// すべてのドラッグをまとめて解く（両手が同時に動いているときは同じ体で 2 つの目標を追従）
+function solveAllDrags() {
+  const list = activeDrags();
+  if (!list.length) return;
+  const items = [];
+  for (const d of list) {
+    if (d.twist) continue; // 回旋は角度のみ（体への追従は lockWrist  個別に）
+    items.push({ side: d.side, target: d.target, gLocal: d.gLocal });
+  }
+  if (items.length === 1) {
+    const it = items[0];
+    const d = state.drags[it.side];
+    d.residual = solver.solve(it.target, it.gLocal, { sideKey: it.side });
+  } else if (items.length > 1) {
+    const err = solver.solveTwo(items);
+    for (const it of items) state.drags[it.side].residual = err;
+  }
   applyPose(state.side);
   refreshUI();
 }
 
-function setHover(v) {
-  if (state.hover === v) return;
+function setHover(v, side = null) {
+  const changed = state.hover !== v || state.hoverSide !== side;
   state.hover = v;
-  ui.canvas.classList.toggle('can-grab', v && !state.drag);
-  if (!state.drag) setCallout(v ? 'hover' : null);
+  state.hoverSide = side;
+  if (!changed) return;
+  ui.canvas.classList.toggle('can-grab', v && !activeDrags().length);
+  if (!activeDrags().length) setCallout(v ? 'hover' : null);
 }
 
 function updateHover(clientX, clientY) {
-  if (state.drag) return;
-  setHover(hitTestHand(clientX, clientY));
+  if (activeDrags().length) return;
+  const side = hitTestHand(clientX, clientY);
+  setHover(!!side, side);
 }
 
 function endDrag(e) {
-  if (!state.drag) return;
-  if (e && e.pointerId !== undefined && e.pointerId !== state.drag.id) return;
-  const id = state.drag.id;
-  state.drag = null;
-  controls.enabled = true;
-  ui.canvas.classList.remove('grabbing');
-  try { ui.canvas.releasePointerCapture(id); } catch { /* noop */ }
-  if (e && typeof e.clientX === 'number' && e.target === ui.canvas) {
+  const list = activeDrags();
+  if (!list.length) return;
+  let d = null;
+  if (e && e.pointerId !== undefined) d = list.find((x) => x.id === e.pointerId) || null;
+  else d = list[list.length - 1];
+  if (!d) return;
+
+  delete state.drags[d.side];
+  try { ui.canvas.releasePointerCapture(d.id); } catch { /* noop */ }
+  if (!activeDrags().length) {
+    controls.enabled = true;
+    ui.canvas.classList.remove('grabbing');
     setCallout(null);
-    state.hover = false;
-    updateHover(e.clientX, e.clientY);
-  } else {
-    state.hover = false;
-    ui.canvas.classList.remove('can-grab');
-    setCallout(null);
+    if (e && typeof e.clientX === 'number' && e.target === ui.canvas) {
+      state.hover = false;
+      updateHover(e.clientX, e.clientY);
+    } else {
+      state.hover = false;
+      ui.canvas.classList.remove('can-grab');
+    }
   }
 }
 
 // --- グローバルポインタハンドラ（capture 段階で OrbitControls より先に処理） ---
+// ポインタ（マウス・タッチ・ペン）ごとに独立してドラッグを持つので、両手を同時に動かせる。
 
 window.addEventListener('pointerdown', (e) => {
   if (!ready) return;
   if (e.target !== ui.canvas) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (!hitTestHand(e.clientX, e.clientY)) {
-    camTween = null;
-    angleTween = null;
+  const side = hitTestHand(e.clientX, e.clientY);
+  if (!side || state.drags[side]) {
+    if (!side) { camTween = null; angleTween = null; }
     return; // 背景ドラッグ → OrbitControls に任せる
   }
   e.stopPropagation();
@@ -1332,29 +1137,34 @@ window.addEventListener('pointerdown', (e) => {
   angleTween = null;
   poseTween = null;
   controls.enabled = false;
+  state.side = side; // 計測値パネルに出す側
 
-  // 掴んだ点（手の軸上でマウスに最も近い点）と、ドラッグ平面を決める。
+  // 掴んだ点（手の軸上でポインタに最も近い点）と、ドラッグ平面を決める。
   // 平面は掴んだ瞬間の手の点を通り、カメラの視線に正対する面。
-  const grab = handGrabPoint(e.clientX, e.clientY);
+  const grab = handGrabPoint(e.clientX, e.clientY, side);
   const normal = camera.getWorldDirection(new THREE.Vector3());
   const target = grab.world.clone();
-  state.drag = {
-    id: e.pointerId, x: e.clientX, y: e.clientY,
+  state.drags[side] = {
+    id: e.pointerId, side, x: e.clientX, y: e.clientY,
     twist: e.shiftKey || state.dragMode === 'twist', moved: 0,
     gLocal: grab.local, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, target),
     target, residual: 0,
   };
   try { ui.canvas.setPointerCapture(e.pointerId); } catch { /* noop */ }
+  state.hover = false;
   ui.canvas.classList.remove('can-grab');
   ui.canvas.classList.add('grabbing');
   setCallout('drag', true);
+  refreshUI();
 }, true);
 
 window.addEventListener('pointermove', (e) => {
   if (!ready) return;
-  if (state.drag && e.pointerId === state.drag.id) {
+  const d = activeDrags().find((x) => x.id === e.pointerId);
+  if (d) {
     e.stopPropagation();
-    handleDragMove(e);
+    handleDragMove(e, d);
+    solveAllDrags();
     return;
   }
   if (e.target === ui.canvas) updateHover(e.clientX, e.clientY);
@@ -1364,50 +1174,34 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('pointerup', endDrag, true);
 window.addEventListener('pointercancel', endDrag, true);
 window.addEventListener('blur', () => endDrag());
-ui.canvas.addEventListener('pointerleave', () => { if (!state.drag) setHover(false); });
+ui.canvas.addEventListener('pointerleave', () => { if (!activeDrags().length) setHover(false); });
 
 /* ==========================================================================
-   操作（サイド・視点・基準値・記録・キーボード）
+   操作（基準値・記録・キーボード）
    ========================================================================== */
 
+// 計測値パネルは普段は畳んでおき、「計測値」を押したときだけ開く
+function setGaugeOpen(open) {
+  ui.gaugePanel.classList.toggle('collapsed', !open);
+  ui.gaugeToggle.setAttribute('aria-expanded', String(open));
+  applyViewOffset();
+  refreshUI();
+}
+function toggleGauge() { setGaugeOpen(ui.gaugePanel.classList.contains('collapsed')); }
+
+// 計測する手（数値パネルの表示とキーボード操作の対象）
 function setSide(key) {
-  if (state.side === key || !SIDES[key]) return;
-  angleTween = null;
-  poseTween = null;
-  const prev = solvers[state.side];
-  const next = solvers[key];
-  if (prev.active) {
-    // 体幹・脚・リラックス姿勢は側をまたいで引き継ぐ（腕は側ごとに独立）
-    next.copyBodyFrom(prev);
-    if (prev.relaxW > 0.05 && !next.relaxArmSet) next.resetArmToRest();
-  }
+  if (!SIDES[key] || state.side === key) return;
   state.side = key;
   state.hover = false;
   ui.canvas.classList.remove('can-grab');
-  for (const b of ui.sideBtns) b.setAttribute('aria-checked', String(b.dataset.side === key));
-  ui.panelMeta.textContent = SIDES[key].label;
   setCallout(null);
-  applyPose(key); // 切り替えた側の全身状態（体幹・脚・腕）を反映
-  if (state.view !== 'full') tweenCamera(state.view, 680);
   refreshUI();
 }
 
 function setView(name) {
   state.view = name;
-  for (const b of ui.viewBtns) b.classList.toggle('active', b.dataset.view === name);
   tweenCamera(name, 760);
-}
-
-function setDragMode(mode) {
-  if (state.dragMode === mode) return;
-  state.dragMode = mode;
-  for (const b of ui.dragModeBtns) {
-    const on = b.dataset.dragmode === mode;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-  }
-  if (state.hover && !state.drag) setCallout('hover', true);
-  toast(mode === 'twist' ? '前腕をひねるモード：ドラッグで回内・回外' : '手首を曲げるモード：ドラッグで掌屈・背屈・橈屈・尺屈');
 }
 
 function setBasis(id) {
@@ -1418,7 +1212,7 @@ function setBasis(id) {
 }
 
 function tweenAngles(target, dur = 560) {
-  const cur = state.angles[state.side];
+  const cur = state.angles[measuredSide()];
   angleTween = { from: { ...cur }, to: { ...cur, ...target }, start: performance.now(), dur };
 }
 
@@ -1429,54 +1223,54 @@ function jumpToRef(key) {
   tweenAngles({ [c.pos]: 0, [c.neg]: 0, [key]: refs[key] }, 560);
 }
 
+// ニュートラル（立ち姿勢）へ戻す。両手の角度・姿勢・位置をすべて元に戻す。
 function resetSide() {
   if (!ready) return;
   const dur = 520;
-  tweenAngles(zeroAngles(), dur);
+  state.angles.right = zeroAngles();
+  state.angles.left = zeroAngles();
+  angleTween = null;
   // 体全体で補っていた姿勢（前屈・しゃがみ・開脚・リラックス・移動など）もニュートラルへ戻す
-  const solver = solvers[state.side];
-  solvers.left.relaxArmSet = false;
-  solvers.right.relaxArmSet = false;
+  for (const k of ['left', 'right']) {
+    solver.arms[k].relaxArmSet = false;
+    solver.arms[k].handW = 0;
+  }
   if (solver.active) {
     poseTween = { solver, from: solver.snapshot(), to: ReachSolver.neutralSnapshot(), start: performance.now(), dur, end: 'reset' };
   }
-  setPoseState('stand');
+  state.pose = 'stand';
+  ui.relaxBtn.setAttribute('aria-pressed', 'false');
+  refreshUI();
 }
 
 // 立ち（ニュートラル）／リラックス（尻餅をついて足を広げた姿勢）の切り替え
 function setPose(name) {
   if (!ready) return;
   if (name === 'relax') {
-    const solver = solvers[state.side];
-    solvers.left.relaxArmSet = false;
-    solvers.right.relaxArmSet = false;
+    for (const k of ['left', 'right']) {
+      solver.arms[k].relaxArmSet = false;
+      solver.arms[k].handW = 1;
+    }
     angleTween = null;
     // リラックス姿勢は両手を太腿に置くので、計測中の手首角度は 0 に戻す
-    state.angles[state.side] = zeroAngles();
+    state.angles.right = zeroAngles();
+    state.angles.left = zeroAngles();
     const to = solver.relaxSnapshot();
     poseTween = { solver, from: solver.snapshot(), to, start: performance.now(), dur: 950, end: 'keep' };
-    setPoseState('relax');
+    state.pose = 'relax';
+    ui.relaxBtn.setAttribute('aria-pressed', 'true');
     if (state.view !== 'full') setView('full');
+    refreshUI();
     toast('リラックス：尻餅をついて足を広げた姿勢。手はドラッグで動かせます');
   } else {
     resetSide(); // 立ち姿勢（ニュートラル）へ戻す
   }
 }
 
-function setPoseState(name) {
-  state.pose = name;
-  for (const b of ui.poseBtns) {
-    const on = b.dataset.pose === name;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-  }
-}
-
-ui.sideBtns.forEach((b) => b.addEventListener('click', () => setSide(b.dataset.side)));
-ui.viewBtns.forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
-ui.dragModeBtns.forEach((b) => b.addEventListener('click', () => setDragMode(b.dataset.dragmode)));
-ui.poseBtns.forEach((b) => b.addEventListener('click', () => setPose(b.dataset.pose)));
 ui.resetBtn.addEventListener('click', resetSide);
+ui.relaxBtn.addEventListener('click', () => setPose(state.pose === 'relax' ? 'stand' : 'relax'));
+ui.gaugeToggle.addEventListener('click', (e) => { e.stopPropagation(); toggleGauge(); });
+ui.gaugeClose.addEventListener('click', () => setGaugeOpen(false));
 ui.basisSelect.addEventListener('change', () => setBasis(ui.basisSelect.value));
 ui.recordBtn.addEventListener('click', recordCurrent);
 
@@ -1494,7 +1288,7 @@ ui.logList.addEventListener('click', (e) => {
 
 ui.exportBtn.addEventListener('click', () => {
   if (!state.log.length) { toast('書き出す記録がありません'); return; }
-  const csv = '\uFEFF' + toCSV([...state.log].reverse());
+  const csv = '﻿' + toCSV([...state.log].reverse());
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const d = new Date();
@@ -1541,7 +1335,7 @@ window.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const a = state.angles[state.side];
+  const a = state.angles[measuredSide()];
   const step = 2;
   let handled = true;
   switch (e.key) {
@@ -1557,9 +1351,11 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'r': case 'R': resetSide(); break;
     case 'p': case 'P': setPose(state.pose === 'relax' ? 'stand' : 'relax'); break;
+    case 'g': case 'G': toggleGauge(); break;
     case 'Escape':
       closeHelp();
       ui.logPanel.classList.remove('open');
+      setGaugeOpen(false);
       handled = false;
       break;
     default: handled = false;
@@ -1567,10 +1363,12 @@ window.addEventListener('keydown', (e) => {
   if (handled) {
     e.preventDefault();
     angleTween = null;
-    applyPose(state.side);
+    poseTween = null;
+    applyPose(measuredSide());
     refreshUI();
   }
 });
+
 
 /* ==========================================================================
    リサイズ・レンダーループ
@@ -1582,15 +1380,18 @@ function applyViewOffset() {
   const h = viewH;
   let dx = 0;   // 被写体を右へ動かす量 [px]
   let dy = 0;   // 被写体を上へ動かす量 [px]
+  const expanded = !ui.gaugePanel.classList.contains('collapsed');
   const g = ui.gaugePanel.getBoundingClientRect();
   if (w <= 920) {
-    const navBottom = document.querySelector('.view-nav').getBoundingClientRect().bottom || 100;
-    const visibleH = Math.max(140, g.top - navBottom);
-    const centerY = navBottom + visibleH / 2;
-    dy = h / 2 - centerY;
+    if (expanded) {
+      const topEdge = 62;
+      const visibleH = Math.max(140, g.top - topEdge);
+      const centerY = topEdge + visibleH / 2;
+      dy = h / 2 - centerY;
+    }
   } else if (w <= 1260) {
-    dx = (g.right + w) / 2 - w / 2;
-  } else {
+    if (expanded) dx = g.right / 2;
+  } else if (expanded) {
     const l = ui.logPanel.getBoundingClientRect().left;
     dx = (g.right + l) / 2 - w / 2;
   }
@@ -1650,7 +1451,6 @@ function tick(now) {
 
   controls.update();
   if (rig) {
-    updateOverlay(now);
     if (groundShadow) {
       rig.core.hips.getWorldPosition(_shadowPos);
       groundShadow.position.x = _shadowPos.x;
@@ -1673,7 +1473,7 @@ function init() {
   state.log = loadLog();
   renderLog();
   refreshUI();
-  ui.panelMeta.textContent = SIDES[state.side].label;
+  setGaugeOpen(false);
   resize(); // ゲージを構築した後のレイアウトで投影オフセットを計算する
   requestAnimationFrame(tick);
 }

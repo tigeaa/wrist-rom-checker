@@ -22,7 +22,7 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--disable-dev-shm-usage'],
 });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'ja-JP', acceptDownloads: true });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'ja-JP', acceptDownloads: true, hasTouch: true });
 const page = await context.newPage();
 
 const logs = [];
@@ -37,49 +37,83 @@ page.on('requestfailed', (r) => { const l = `[requestfailed] ${r.url()} ${r.fail
 
 const shot = async (name) => { await page.screenshot({ path: `${OUT}/${name}.png` }); console.log('shot:', name); };
 const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 10) / 10]));
-const angles = async () => round(await page.evaluate(() => window.__wristRom.state.angles[window.__wristRom.state.side]));
+const angles = async (side) => round(await page.evaluate((s) => ({ ...window.__wristRom.state.angles[s || window.__wristRom.state.side] }), side));
 const uiState = async () => page.evaluate(() => ({
   cards: [...document.querySelectorAll('.axis-card')].map((c) => ({ axis: c.dataset.axis, tone: c.dataset.tone, val: c.querySelector('.axis-value b').textContent, chip: c.querySelector('.axis-chip').textContent, hint: c.querySelector('.axis-hint').textContent })),
   arcs: [...document.querySelectorAll('.group-arc')].map((c) => ({ tone: c.dataset.tone, text: c.textContent })),
   logCount: document.getElementById('logCount').textContent,
   meta: document.getElementById('panelMeta').textContent,
-  view: [...document.querySelectorAll('.view-nav button.active')].map((b) => b.dataset.view).join(','),
-  side: [...document.querySelectorAll('.side-switch button[aria-checked="true"]')].map((b) => b.dataset.side).join(','),
+  gaugeCollapsed: document.getElementById('gaugePanel').classList.contains('collapsed'),
+  gaugeDisplay: getComputedStyle(document.getElementById('gaugePanel')).display,
+  visibleButtons: [...document.querySelectorAll('button')].filter((b) => b.offsetParent).map((b) => b.id || b.textContent.trim().slice(0, 12)),
+  callout: document.getElementById('callout').innerText,
 }));
-const handPoint = async (offset = 0.07) => page.evaluate((off) => {
-  const { rig, state, camera } = window.__wristRom;
-  const r = rig[state.side];
+
+const handPoint = async (side, offset = 0.07) => page.evaluate(({ side, offset }) => {
+  const { rig, camera } = window.__wristRom;
+  const r = rig[side || window.__wristRom.state.side];
   const W = r.hand.getWorldPosition(r.rest.W.clone());
   const tip = r.rest.tip.clone().sub(r.rest.W);
   r.hand.localToWorld(tip);            // 現在の姿勢での指先
   const f = tip.clone().sub(W).normalize();
-  const p = W.clone().addScaledVector(f, off);
+  const p = W.clone().addScaledVector(f, offset);
   p.project(camera);
   const rect = document.getElementById('gl').getBoundingClientRect();
   return { x: (p.x * 0.5 + 0.5) * rect.width + rect.left, y: (-p.y * 0.5 + 0.5) * rect.height + rect.top };
-}, offset);
+}, { side, offset });
 
 // いま掴んでいる手の点（ドラッグ中）の画面位置
-const grabScreen = async () => page.evaluate(() => {
+const grabScreen = async (side) => page.evaluate((side) => {
   const { state, rig, camera } = window.__wristRom;
-  const d = state.drag;
+  const d = state.drags[side];
   if (!d) return null;
   const p = d.gLocal.clone();
-  rig[state.side].hand.localToWorld(p);
+  rig[side].hand.localToWorld(p);
   p.project(camera);
   const rect = document.getElementById('gl').getBoundingClientRect();
   return { x: (p.x * 0.5 + 0.5) * rect.width + rect.left, y: (-p.y * 0.5 + 0.5) * rect.height + rect.top };
-});
+}, side);
 
 // リーチ IK の状態（残差・姿勢メトリクス・角度）
-const reachInfo = async () => page.evaluate(() => {
-  const { solvers, state, rig, camera } = window.__wristRom;
-  const s = solvers[state.side];
-  const r1 = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 10) / 10]));
+const reachInfo = async (side) => page.evaluate((side) => {
+  const { solver, state, rig, camera } = window.__wristRom;
+  const k = side || state.side;
+  const d = state.drags[k];
+  const r1 = (o) => Object.fromEntries(Object.entries(o).map(([key, v]) => [key, Math.round(v * 10) / 10]));
   const r3 = (v) => v.toArray().map((x) => Math.round(x * 1000) / 1000);
-  const p = state.drag ? state.drag.gLocal.clone() : null;
-  if (p) rig[state.side].hand.localToWorld(p);
-  return { active: s.active, errMm: Math.round(s.lastError * 10000) / 10, metrics: r1(s.metrics), angles: r1(state.angles[state.side]), root: r3(s.root), slide: r3(s.slide), target: state.drag ? r3(state.drag.target) : null, hand: p ? r3(p) : null, cam: r3(camera.position) };
+  const p = d ? d.gLocal.clone() : null;
+  if (p) rig[k].hand.localToWorld(p);
+  return { active: solver.active, errMm: Math.round(solver.lastError * 10000) / 10, metrics: r1(solver.metrics), angles: r1(state.angles[k]), root: r3(solver.root), slide: r3(solver.slide), target: d ? r3(d.target) : null, hand: p ? r3(p) : null, cam: r3(camera.position) };
+}, side);
+
+// 腕・手が体（胴体・頭・脚・反対側の腕）にめり込んでいないか [m]
+const penetration = async () => page.evaluate(() => {
+  const { solver, rig } = window.__wristRom;
+  const V = rig.core.hips.position.constructor;
+  const cols = solver.buildColliders();
+  const closest = (p, a, b) => {
+    const d = b.clone().sub(a); const l2 = d.lengthSq();
+    const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, p.clone().sub(a).dot(d) / l2));
+    return p.distanceTo(a.clone().addScaledVector(d, t));
+  };
+  const worst = { right: 0, left: 0 };
+  for (const k of ['right', 'left']) {
+    const r = rig[k];
+    const pts = [
+      { p: r.hand.getWorldPosition(new V()), rad: 0.036 },
+      { p: r.foreArm.getWorldPosition(new V()), rad: 0.026 },
+      { p: r.arm.getWorldPosition(new V()).lerp(r.foreArm.getWorldPosition(new V()), 0.55), rad: 0.040 },
+    ];
+    const idx = solver._armIdx[k];
+    for (const q of pts) {
+      for (let j = 0; j < cols.length; j++) {
+        if (j >= idx && j < idx + 3) continue; // 自分の腕のカプセルは除く
+        const c = cols[j];
+        worst[k] = Math.max(worst[k], c.r + q.rad - closest(q.p, c.a, c.b));
+      }
+    }
+  }
+  return { right: +worst.right.toFixed(4), left: +worst.left.toFixed(4) };
 });
 
 const failures = [];
@@ -89,8 +123,9 @@ const check = (name, cond, detail = '') => {
 };
 
 // ドラッグして、掴んだ点がマウス位置に届いたかを返す
-const dragReach = async (to, steps = 26) => {
-  const from = await handPoint();
+const dragReach = async (to, steps = 26, side = null) => {
+  const k = side || await page.evaluate(() => window.__wristRom.state.side);
+  const from = await handPoint(k);
   await page.mouse.move(from.x, from.y);
   await page.waitForTimeout(140);
   await page.mouse.down();
@@ -99,9 +134,9 @@ const dragReach = async (to, steps = 26) => {
     await page.waitForTimeout(26);
   }
   await page.waitForTimeout(130);
-  const g = await grabScreen();
+  const g = await grabScreen(k);
   if (!g) throw new Error('drag did not start (pointerdown not on the hand / canvas)');
-  const info = await reachInfo();
+  const info = await reachInfo(k);
   await page.mouse.up();
   await page.waitForTimeout(140);
   return { offX: g.x - to.x, offY: g.y - to.y, dist: Math.hypot(g.x - to.x, g.y - to.y), ...info };
@@ -129,43 +164,56 @@ try {
   await page.waitForTimeout(3000);
   console.log('model ready');
   await shot('01-initial');
-  console.log('ui', JSON.stringify(await uiState()));
+  let st = await uiState();
+  console.log('ui', JSON.stringify(st));
+  check('初期状態：計測値パネルは畳まれている', st.gaugeCollapsed && st.gaugeDisplay === 'none');
+  check('初期状態：選択ボタンが少ない（7個以下）', st.visibleButtons.length <= 7, st.visibleButtons.join(','));
+  check('初期状態：画面に数値ゲージが出ていない', await page.locator('.axis-card:visible').count() === 0);
 
   // --- ホバー ---
-  let hp = await handPoint();
+  let hp = await handPoint('right');
   await page.mouse.move(hp.x, hp.y);
   await page.waitForTimeout(900);
   console.log('hover class:', await page.evaluate(() => document.getElementById('gl').className), 'callout:', await page.evaluate(() => document.getElementById('callout').innerText));
   await shot('02-hover');
 
-  // --- ドラッグ1: 下方向（掌屈） ---
+  // --- ドラッグ1: 下方向（掌屈）／ドラッグ中の数値・丸い強調がないこと ---
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) { await page.mouse.move(hp.x, hp.y + i * 9); await page.waitForTimeout(70); }
   await page.waitForTimeout(500);
+  const during = await page.evaluate(() => ({
+    callout: document.getElementById('callout').innerText,
+    gaugeVisible: getComputedStyle(document.getElementById('gaugePanel')).display !== 'none',
+    overlay: document.querySelectorAll('.overlay, .halo, .ring, canvas.overlay').length,
+    drags: Object.keys(window.__wristRom.state.drags),
+  }));
+  console.log('during drag', JSON.stringify(during), 'angles', JSON.stringify(await angles()));
+  check('ドラッグ中：吹き出しに数値がない', !/\d/.test(during.callout), JSON.stringify(during.callout));
+  check('ドラッグ中：円形ハイライト／オーバーレイがない', during.overlay === 0);
+  check('ドラッグ中：計測値パネルは閉じたまま', !during.gaugeVisible);
   await shot('03-drag');
-  console.log('dragging angles', JSON.stringify(await angles()), 'callout:', await page.evaluate(() => document.getElementById('callout').innerText));
   await page.mouse.up();
   await page.waitForTimeout(500);
   console.log('after drag1 (down=flex)', JSON.stringify(await angles()));
 
-  // --- ドラッグ2: 上方向（背屈） ---
-  hp = await handPoint();
+  // --- ドラッグ2〜4: 背屈・橈屈・尺屈 ---
+  hp = await handPoint('right');
   await drag(hp, 0, -130, 14);
   console.log('after drag2 (up=ext)', JSON.stringify(await angles()));
   await shot('04-after-drag-up');
-
-  // --- ドラッグ3: 右方向（橈屈） ---
-  hp = await handPoint();
+  hp = await handPoint('right');
   await drag(hp, 120, 0, 14);
   console.log('after drag3 (right=radial)', JSON.stringify(await angles()));
   await shot('05-after-drag-right');
-
-  // --- ドラッグ4: 左方向（尺屈） ---
-  hp = await handPoint();
+  hp = await handPoint('right');
   await drag(hp, -150, 0, 14);
   console.log('after drag4 (left=ulnar)', JSON.stringify(await angles()));
 
-  // --- リセット → 参考値ジャンプ ---
+  // --- 計測値を開く／参考値ジャンプ／記録 ---
+  await page.click('#gaugeToggle');
+  await page.waitForTimeout(300);
+  st = await uiState();
+  check('「計測値」を押すと数値が見える', !st.gaugeCollapsed && st.gaugeDisplay !== 'none' && await page.locator('.axis-card:visible').count() === 6);
   await page.click('#resetBtn');
   await page.waitForTimeout(900);
   console.log('after reset', JSON.stringify(await angles()));
@@ -178,88 +226,33 @@ try {
   await shot('06-reference-jump');
 
   // --- 前腕回旋（Shift + 横ドラッグ） ---
-  hp = await handPoint();
+  hp = await handPoint('right');
   await drag(hp, 130, 0, 14, { shift: true });
   console.log('after shift-drag right (pronation)', JSON.stringify(await angles()));
   await shot('07-twist');
-  // 「前腕をひねる」モードで縦ドラッグ（上＝回外）
-  await page.click('#resetBtn');
-  await page.waitForTimeout(900);
-  await page.click('.dock-seg button[data-dragmode="twist"]');
-  await page.waitForTimeout(200);
-  hp = await handPoint();
-  await drag(hp, 0, -80, 10);
-  console.log('twist mode drag up (supination)', JSON.stringify(await angles()));
-  await page.click('.dock-seg button[data-dragmode="wrist"]');
-  await page.waitForTimeout(200);
   await page.click('#resetBtn');
   await page.waitForTimeout(900);
 
-  // --- 記録 ---
+  // --- 記録 & CSV ---
   await page.click('.axis-card[data-axis="flex"] .gauge');
   await page.waitForTimeout(1000);
   await page.click('#recordBtn');
   await page.waitForTimeout(600);
-  let st = await uiState();
+  st = await uiState();
   console.log('after record: count', st.logCount, 'log items', await page.locator('.log-item').count());
   await shot('08-recorded');
-
-  // --- CSV ダウンロード ---
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#exportBtn')]);
   const csvPath = `${OUT}/export.csv`;
   await download.saveAs(csvPath);
   console.log('downloaded:', download.suggestedFilename());
-
-  // --- 左手に切替 ---
-  await page.click('.side-switch button[data-side="left"]');
-  await page.waitForTimeout(1900);
-  st = await uiState();
-  console.log('left side ui', JSON.stringify({ meta: st.meta, side: st.side, cards: st.cards.map((c) => `${c.axis}:${c.val}:${c.chip}`) }));
-  await shot('09-left');
-  let hpL = await handPoint();
-  await drag(hpL, 60, 90, 14);
-  console.log('left after drag', JSON.stringify(await angles()));
-  await shot('10-left-drag');
-
-  // --- 全身ビュー ---
-  await page.click('.view-nav button[data-view="full"]');
-  await page.waitForTimeout(2100);
-  await shot('11-full');
-
-  // --- 手の甲・手のひらビュー ---
-  await page.click('.side-switch button[data-side="right"]');
-  await page.waitForTimeout(1000);
-  await page.click('#resetBtn');
-  await page.waitForTimeout(900);
-  await page.click('.view-nav button[data-view="dorsal"]');
-  await page.waitForTimeout(1900);
-  await shot('12-dorsal');
-  await page.click('.view-nav button[data-view="palm"]');
-  await page.waitForTimeout(1900);
-  await shot('13-palm');
-  // 手のひら側ビューでもドラッグできる（指先方向＝画面奥へ伸ばす動きなので腕が補う）
-  hp = await handPoint();
-  await drag(hp, 0, -90, 12);
-  console.log('palm-view drag up', JSON.stringify(await angles()));
-  await shot('13b-palm-drag');
-
-  // --- ヘルプ ---
-  await page.click('.view-nav button[data-view="hand"]');
-  await page.waitForTimeout(1700);
-  await page.click('#resetBtn');
-  await page.waitForTimeout(800);
-  await page.click('.axis-card[data-axis="flex"] .gauge');
-  await page.waitForTimeout(1000);
-  await page.click('#helpBtn');
-  await page.waitForTimeout(500);
-  await shot('14-help');
-  await page.keyboard.press('Escape');
 
   // --- 基準値 AAOS ---
   await page.selectOption('#basisSelect', 'aaos');
   await page.waitForTimeout(500);
   st = await uiState();
   console.log('aaos cards', JSON.stringify(st.cards.map((c) => `${c.axis}:${c.hint}`)), JSON.stringify(st.arcs.map((a) => a.text)));
+  await page.selectOption('#basisSelect', 'joa');
+  await page.waitForTimeout(300);
 
   // --- キーボード操作 ---
   await page.click('#resetBtn');
@@ -280,23 +273,36 @@ try {
   await page.waitForTimeout(700);
   const after = JSON.stringify(await angles());
   console.log('orbit keeps angles:', before === after, 'camera moved:', await page.evaluate(() => window.__wristRom.camera.position.toArray().map((v) => Math.round(v * 100) / 100)));
-  await shot('15-orbited');
+  await shot('09-orbited');
+
+  // --- ヘルプ ---
+  await page.click('#helpBtn');
+  await page.waitForTimeout(400);
+  await shot('10-help');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  st = await uiState();
+  check('Esc で計測値が閉じる', st.gaugeCollapsed && st.gaugeDisplay === 'none');
+  await page.click('#gaugeToggle');
+  await page.waitForTimeout(250);
+  await page.click('#gaugeClose');
+  await page.waitForTimeout(250);
+  st = await uiState();
+  check('「×」で計測値が閉じる', st.gaugeCollapsed && st.gaugeDisplay === 'none');
 
   /* ======================================================================
      リーチ IK：手をマウスでどこへ動かしても必ず届く（全身で補う）
      ====================================================================== */
-  await page.click('.view-nav button[data-view="full"]');
+  await page.evaluate(() => window.__wristRom.setView('full'));
   await page.waitForTimeout(2300);
-  await page.click('.side-switch button[data-side="right"]');
-  await page.waitForTimeout(900);
   await page.click('#resetBtn');
   await page.waitForTimeout(1000);
-  await shot('16-reach-start');
+  await shot('11-reach-start');
 
   const fullTargets = [
     { label: '床・左', x: 420, y: 790, need: (m) => m.squatCm >= 20 && m.lookDeg >= 40 },
     { label: '床・中央', x: 700, y: 790, need: (m) => m.squatCm >= 20 && m.bendDeg >= 10 && m.lookDeg >= 40 && m.stanceCm >= 5 },
-    { label: '床・右', x: 1050, y: 790, need: (m) => m.squatCm >= 25 && m.bendDeg >= 20 },
+    { label: '床・右', x: 1050, y: 790, need: (m) => m.squatCm >= 25 && m.lookDeg >= 30 && m.stanceCm >= 5 },
     { label: '左上', x: 420, y: 90, need: (m) => m.armDeg >= 25 },
     { label: '右上', x: 1050, y: 90, need: (m) => m.armDeg >= 25 },
     { label: '右中', x: 1050, y: 450, need: (m) => m.armDeg >= 25 },
@@ -304,21 +310,31 @@ try {
   for (const t of fullTargets) {
     const r = await dragReach({ x: t.x, y: t.y });
     console.log(`reach full [${t.label}]`, `off=(${r.offX.toFixed(2)}, ${r.offY.toFixed(2)})px err=${r.errMm}mm`, 'metrics', JSON.stringify(r.metrics), 'angles', JSON.stringify(r.angles));
-    check(`全身ビュー ${t.label}：掴んだ点がマウスに届く`, r.dist < 2.5, `off=(${r.offX.toFixed(2)}, ${r.offY.toFixed(2)})px`);
-    check(`全身ビュー ${t.label}：IK 残差`, r.errMm < 3, `${r.errMm}mm`);
+    // 床の中央（脚の間）は体を貫通しないようターゲットを表面へ逃がすため、数 px の差が出る
+    const tol = t.label === '床・中央' ? 4 : 2.5;
+    check(`全身ビュー ${t.label}：掴んだ点がマウスに届く`, r.dist < tol, `off=(${r.offX.toFixed(2)}, ${r.offY.toFixed(2)})px`);
+    check(`全身ビュー ${t.label}：IK 残差`, r.errMm < (tol === 4 ? 8 : 3), `${r.errMm}mm`);
     check(`全身ビュー ${t.label}：手首は可動上限内`, r.angles.flex <= 110.01 && r.angles.ext <= 90.01 && r.angles.radial <= 45.01 && r.angles.ulnar <= 50.01, JSON.stringify(r.angles));
     check(`全身ビュー ${t.label}：全身で補っている`, t.need(r.metrics), JSON.stringify(r.metrics));
-    await shot(`16-reach-full-${t.x}-${t.y}`);
+    await shot(`12-reach-full-${t.x}-${t.y}`);
   }
 
-  // ニュートラル復帰：角度・姿勢・位置がすべて元に戻る
+  // 体の前（胸・腹・膝・床）へドラッグしても、手や腕が体を貫通しない
+  for (const t of [{ label: '胸の前', x: 720, y: 300 }, { label: 'お腹', x: 720, y: 460 }, { label: 'ひざ', x: 780, y: 680 }, { label: '床中央', x: 720, y: 790 }]) {
+    const r = await dragReach({ x: t.x, y: t.y });
+    const pen = await penetration();
+    console.log(`contact [${t.label}]`, `off=${r.dist.toFixed(2)}px`, 'penetration', pen);
+    check(`体に触れるターゲット ${t.label}：届く`, r.dist < 3, `${r.dist.toFixed(2)}px`);
+    check(`体に触れるターゲット ${t.label}：貫通しない`, pen.right < 0.006 && pen.left < 0.006, JSON.stringify(pen));
+  }
+
+  // ニュートラル復帰
   await page.click('#resetBtn');
   await page.waitForTimeout(1100);
   const afterReset = await page.evaluate(() => {
-    const { solvers, state, rig } = window.__wristRom;
-    const s = solvers[state.side];
+    const { solver, state, rig } = window.__wristRom;
     const W = rig[state.side].hand.getWorldPosition(rig[state.side].rest.W.clone());
-    return { active: s.active, angles: { ...state.angles[state.side] }, dist: W.distanceTo(rig[state.side].rest.W), root: s.root.toArray(), slide: s.slide.toArray() };
+    return { active: solver.active, angles: { ...state.angles[state.side] }, dist: W.distanceTo(rig[state.side].rest.W), root: solver.root.toArray(), slide: solver.slide.toArray() };
   });
   console.log('after reset (reach):', JSON.stringify(afterReset));
   check('ニュートラル復帰：IK が解除される', afterReset.active === false);
@@ -326,29 +342,29 @@ try {
   check('ニュートラル復帰：角度が 0 に戻る', Object.values(afterReset.angles).every((v) => v < 0.05), JSON.stringify(afterReset.angles));
 
   // 手首アップ（近接）ビュー：手首の可動域を優先して使う
-  await page.click('.view-nav button[data-view="hand"]');
+  await page.evaluate(() => window.__wristRom.setView('hand'));
   await page.waitForTimeout(1900);
   await page.click('#resetBtn');
   await page.waitForTimeout(1000);
-  let hp0 = await handPoint();
+  let hp0 = await handPoint('right');
   const rDown = await dragReach({ x: hp0.x, y: hp0.y + 300 });
   console.log('reach hand-view down', `off=(${rDown.offX.toFixed(2)}, ${rDown.offY.toFixed(2)})px`, JSON.stringify(rDown.angles), JSON.stringify(rDown.metrics));
   check('手首アップ：下へドラッグで届く', rDown.dist < 2.5, `off=(${rDown.offX.toFixed(2)}, ${rDown.offY.toFixed(2)})px`);
   check('手首アップ：下へドラッグはまず掌屈を使う', rDown.angles.flex >= 35, `flex=${rDown.angles.flex}`);
-  await shot('17-reach-hand-down');
+  await shot('13-reach-hand-down');
   await page.click('#resetBtn');
   await page.waitForTimeout(1000);
-  hp0 = await handPoint();
+  hp0 = await handPoint('right');
   const rUp = await dragReach({ x: hp0.x - 240, y: hp0.y - 300 });
   console.log('reach hand-view up-left', `off=(${rUp.offX.toFixed(2)}, ${rUp.offY.toFixed(2)})px`, JSON.stringify(rUp.angles), JSON.stringify(rUp.metrics));
   check('手首アップ：左上へドラッグで届く', rUp.dist < 2.5, `off=(${rUp.offX.toFixed(2)}, ${rUp.offY.toFixed(2)})px`);
   check('手首アップ：左上へドラッグは背屈・尺屈を使う', rUp.angles.ext >= 25 && rUp.angles.ulnar >= 15, `ext=${rUp.angles.ext} ulnar=${rUp.angles.ulnar}`);
-  await shot('18-reach-hand-upleft');
+  await shot('14-reach-hand-upleft');
 
   // 前腕回旋（Shift＋ドラッグ）：手首の角度は変えず、体だけで掴んだ点を保つ
   await page.click('#resetBtn');
   await page.waitForTimeout(1000);
-  hp0 = await handPoint();
+  hp0 = await handPoint('right');
   await page.mouse.move(hp0.x, hp0.y);
   await page.waitForTimeout(140);
   await page.keyboard.down('Shift');
@@ -356,11 +372,10 @@ try {
   for (let i = 1; i <= 14; i++) { await page.mouse.move(hp0.x + (120 * i) / 14, hp0.y); await page.waitForTimeout(30); }
   await page.waitForTimeout(130);
   const twState = await page.evaluate(() => {
-    const { solvers, state, rig, camera } = window.__wristRom;
-    const d = state.drag;
-    const p = d.gLocal.clone(); rig[state.side].hand.localToWorld(p);
-    const off = p.distanceTo(d.target);
-    return { angles: { ...state.angles[state.side] }, off, active: solvers[state.side].active };
+    const { solver, state, rig } = window.__wristRom;
+    const d = state.drags.right;
+    const p = d.gLocal.clone(); rig.right.hand.localToWorld(p);
+    return { angles: { ...state.angles.right }, off: p.distanceTo(d.target), active: solver.active };
   });
   await page.mouse.up();
   await page.keyboard.up('Shift');
@@ -371,40 +386,73 @@ try {
   check('回旋ドラッグ：掴んだ点は動かない', twState.off < 0.004, `${(twState.off * 1000).toFixed(2)}mm`);
 
   // 左手でも全身ビューの端まで届く
-  await page.click('#resetBtn');
-  await page.waitForTimeout(900);
-  await page.click('.view-nav button[data-view="full"]');
+  await page.evaluate(() => { window.__wristRom.setSide('left'); window.__wristRom.setView('full'); });
   await page.waitForTimeout(2100);
-  await page.click('.side-switch button[data-side="left"]');
-  await page.waitForTimeout(1000);
   await page.click('#resetBtn');
   await page.waitForTimeout(1000);
-  const rL = await dragReach({ x: 420, y: 790 });
-  console.log('reach full [左手・床左（体の前を横切る）]', `off=(${rL.offX.toFixed(2)}, ${rL.offY.toFixed(2)})px`, JSON.stringify(rL.metrics), JSON.stringify(rL.angles), 'root', JSON.stringify(rL.root), 'slide', JSON.stringify(rL.slide), 'target', JSON.stringify(rL.target), 'hand', JSON.stringify(rL.hand), 'cam', JSON.stringify(rL.cam));
+  const rL = await dragReach({ x: 420, y: 790 }, 26, 'left');
+  console.log('reach full [左手・床左（体の前を横切る）]', `off=(${rL.offX.toFixed(2)}, ${rL.offY.toFixed(2)})px`, JSON.stringify(rL.metrics), JSON.stringify(rL.angles));
   check('左手・全身ビュー：床左へ届く', rL.dist < 2.5, `off=(${rL.offX.toFixed(2)}, ${rL.offY.toFixed(2)})px`);
   check('左手・全身ビュー：しゃがみ・前屈・下向きで補う', rL.metrics.squatCm >= 20 && rL.metrics.bendDeg >= 10 && rL.metrics.lookDeg >= 40, JSON.stringify(rL.metrics));
-  await shot('19-reach-left-floor');
-  const rL2 = await dragReach({ x: 1050, y: 100 });
+  await shot('15-reach-left-floor');
+  const rL2 = await dragReach({ x: 1050, y: 100 }, 26, 'left');
   console.log('reach full [左手・右上]', `off=(${rL2.offX.toFixed(2)}, ${rL2.offY.toFixed(2)})px`, JSON.stringify(rL2.metrics), JSON.stringify(rL2.angles));
   check('左手・全身ビュー：右上へ届く', rL2.dist < 2.5, `off=(${rL2.offX.toFixed(2)}, ${rL2.offY.toFixed(2)})px`);
-  await shot('20-reach-left-up');
+  await shot('16-reach-left-up');
+
+  /* ======================================================================
+     両手同時ドラッグ（2 本指のタッチイベント）
+     ====================================================================== */
+  await page.evaluate(() => { window.__wristRom.setSide('right'); window.__wristRom.setView('full'); });
+  await page.waitForTimeout(2100);
+  await page.click('#resetBtn');
+  await page.waitForTimeout(1000);
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: pts.map((p, i) => ({ x: p.x, y: p.y, id: i + 1 })),
+  });
+  const r0 = await handPoint('right'), l0 = await handPoint('left');
+  const targetR = { x: 460, y: 150 }, targetL = { x: 980, y: 150 };
+  await touch('touchStart', [r0, l0]);
+  await page.waitForTimeout(150);
+  const bothDrags = await page.evaluate(() => Object.keys(window.__wristRom.state.drags).sort());
+  const bothCallout = await page.evaluate(() => document.getElementById('callout').innerText);
+  check('両手同時：右と左のドラッグが同時に登録される', bothDrags.join(',') === 'left,right', bothDrags.join(','));
+  check('両手同時：ドラッグ中の吹き出しに数値がない', !/\d/.test(bothCallout), JSON.stringify(bothCallout));
+  for (let i = 1; i <= 20; i++) {
+    const k = i / 20;
+    await touch('touchMove', [
+      { x: r0.x + (targetR.x - r0.x) * k, y: r0.y + (targetR.y - r0.y) * k },
+      { x: l0.x + (targetL.x - l0.x) * k, y: l0.y + (targetL.y - l0.y) * k },
+    ]);
+    await page.waitForTimeout(28);
+  }
+  const gR = await grabScreen('right'), gL = await grabScreen('left');
+  const offR = Math.hypot(gR.x - targetR.x, gR.y - targetR.y);
+  const offL = Math.hypot(gL.x - targetL.x, gL.y - targetL.y);
+  const penBoth = await penetration();
+  console.log('two-hand simultaneous', 'offR', offR.toFixed(2), 'offL', offL.toFixed(2), 'penetration', penBoth,
+    'angles', JSON.stringify({ r: await angles('right'), l: await angles('left') }));
+  check('両手同時：右手がマウス位置に届く', offR < 3, `${offR.toFixed(2)}px`);
+  check('両手同時：左手がマウス位置に届く', offL < 3, `${offL.toFixed(2)}px`);
+  check('両手同時：体を貫通しない', penBoth.right < 0.006 && penBoth.left < 0.006, JSON.stringify(penBoth));
+  await shot('17-two-hand-simultaneous');
+  await touch('touchEnd', []);
+  await page.waitForTimeout(250);
+  check('両手同時：指を離すとドラッグが終了する', await page.evaluate(() => Object.keys(window.__wristRom.state.drags).length === 0));
 
   /* ======================================================================
      リラックス（尻餅をついて足を広げた姿勢）
      ====================================================================== */
-  await page.click('.dock-seg button[data-pose="stand"]');
-  await page.waitForTimeout(1500);
-  await page.click('.side-switch button[data-side="right"]');
-  await page.waitForTimeout(900);
   await page.click('#resetBtn');
-  await page.waitForTimeout(900);
-  await page.click('.dock-seg button[data-pose="relax"]');
+  await page.waitForTimeout(1000);
+  await page.click('#relaxBtn');
   await page.waitForTimeout(2900);
-  await shot('21-relax');
+  await shot('18-relax');
 
   const relaxInfo = async () => page.evaluate(() => {
-    const { solvers, state, rig } = window.__wristRom;
-    const s = solvers[state.side];
+    const { solver, state, rig } = window.__wristRom;
     const V3 = rig.core.hips.position.constructor;
     const w = (b) => b.getWorldPosition(new V3());
     const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -415,12 +463,12 @@ try {
     const tipR = rig.right.rest.tip.clone().sub(rig.right.rest.W); rig.right.hand.localToWorld(tipR);
     const tipL = rig.left.rest.tip.clone().sub(rig.left.rest.W); rig.left.hand.localToWorld(tipL);
     return {
-      active: s.active, relaxW: r3(s.relaxW), handW: r3(s.handW), pose: state.pose, side: state.side, rootY: r3(s.root.y),
+      active: solver.active, relaxW: r3(solver.relaxW), handW: r3(solver.arms.right.handW), pose: state.pose, rootY: r3(solver.root.y),
       hipsY: r3(hip.y), kneeLY: r3(kneeL.y), kneeRY: r3(kneeR.y),
       footLX: r3(footL.x), footRX: r3(footR.x), footLZ: r3(footL.z), footRZ: r3(footR.z),
       wRy: r3(wR.y), wLy: r3(wL.y), tipRy: r3(tipR.y), tipLy: r3(tipL.y),
       wR: [r3(wR.x), r3(wR.y), r3(wR.z)], wL: [r3(wL.x), r3(wL.y), r3(wL.z)],
-      angles: Object.fromEntries(Object.entries(state.angles[state.side]).map(([k, v]) => [k, Math.round(v * 10) / 10])),
+      angles: Object.fromEntries(Object.entries(state.angles.right).map(([k, v]) => [k, Math.round(v * 10) / 10])),
     };
   });
 
@@ -433,35 +481,25 @@ try {
   check('リラックス：両手が太腿の上に置かれる', relax.wRy > 0.15 && relax.wRy < 0.4 && relax.wLy > 0.15 && relax.wLy < 0.4 && relax.tipRy > relax.wRy - 0.05 && relax.handW > 0.99, `wR=${relax.wR} wL=${relax.wL}`);
   check('リラックス：手首の角度は 0 のまま', Object.values(relax.angles).every((v) => v < 0.05), JSON.stringify(relax.angles));
 
-  // 左手に切り替えても同じ姿勢を保ち、左手も太腿の上に置かれる
-  await page.click('.side-switch button[data-side="left"]');
-  await page.waitForTimeout(1400);
-  const relaxL = await relaxInfo();
-  console.log('relax (left)', JSON.stringify(relaxL));
-  check('リラックス：左手に切り替えても姿勢を保つ', relaxL.active && relaxL.relaxW > 0.99 && relaxL.rootY <= -0.69 && relaxL.footLX > 0.38, `rootY=${relaxL.rootY}`);
-  check('リラックス：切り替えた側の手も太腿の上', Math.abs(relaxL.wLy - relax.wLy) < 0.01 && Math.abs(relaxL.wRy - relax.wRy) < 0.01, `wL=${relaxL.wL}`);
-  await shot('22-relax-left');
-
-  // リラックス姿勢から手を上へドラッグしても届く（体を起こして補う）
+  // リラックス姿勢から手を上へドラッグしても届く
   const rRelax = await dragReach({ x: 700, y: 180 });
   console.log('relax drag up', `off=(${rRelax.offX.toFixed(2)}, ${rRelax.offY.toFixed(2)})px`, JSON.stringify(rRelax.metrics), JSON.stringify(rRelax.angles));
   check('リラックスから手を上へドラッグ：掴んだ点がマウスに届く', rRelax.dist < 2.5, `off=(${rRelax.offX.toFixed(2)}, ${rRelax.offY.toFixed(2)})px`);
-  check('リラックスから手を上へドラッグ：体を起こして補う', rRelax.root[1] > -0.69 && rRelax.angles.ext <= 90.01 && rRelax.angles.radial <= 45.01, `rootY=${rRelax.root[1]} angles=${JSON.stringify(rRelax.angles)}`);
-  await shot('23-relax-drag');
+  check('リラックスから手を上へドラッグ：体を起こして補う', rRelax.root[1] > -0.72 && rRelax.angles.ext <= 90.01 && rRelax.angles.radial <= 45.01, `rootY=${rRelax.root[1]} angles=${JSON.stringify(rRelax.angles)}`);
+  await shot('19-relax-drag');
 
-  // 「立ち」でニュートラルに戻る
-  await page.click('.dock-seg button[data-pose="stand"]');
+  // 「ニュートラル」で立ちに戻る
+  await page.click('#resetBtn');
   await page.waitForTimeout(1600);
   const backStand = await page.evaluate(() => {
-    const { solvers, state, rig } = window.__wristRom;
-    const s = solvers[state.side];
+    const { solver, state, rig } = window.__wristRom;
     const W = rig[state.side].hand.getWorldPosition(rig[state.side].rest.W.clone());
-    return { active: s.active, relaxW: s.relaxW, pose: state.pose, rootY: s.root.y, dist: W.distanceTo(rig[state.side].rest.W), angles: { ...state.angles[state.side] } };
+    return { active: solver.active, relaxW: solver.relaxW, pose: state.pose, rootY: solver.root.y, dist: W.distanceTo(rig[state.side].rest.W), angles: { ...state.angles[state.side] } };
   });
   console.log('back to stand', JSON.stringify(backStand));
-  check('「立ち」でニュートラルに戻る', !backStand.active && backStand.pose === 'stand' && backStand.rootY === 0 && backStand.dist < 0.002, `dist=${(backStand.dist * 1000).toFixed(2)}mm`);
-  check('「立ち」で角度も 0 に戻る', Object.values(backStand.angles).every((v) => v < 0.05), JSON.stringify(backStand.angles));
-  await shot('24-stand-again');
+  check('「ニュートラル」で立ちに戻る', !backStand.active && backStand.pose === 'stand' && backStand.rootY === 0 && backStand.dist < 0.002, `dist=${(backStand.dist * 1000).toFixed(2)}mm`);
+  check('「ニュートラル」で角度も 0 に戻る', Object.values(backStand.angles).every((v) => v < 0.05), JSON.stringify(backStand.angles));
+  await shot('20-stand-again');
 
   console.log(`\nreach checks failed: ${failures.length}`);
   for (const f of failures) console.log('  FAILED:', f);

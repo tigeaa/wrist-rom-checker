@@ -3,6 +3,10 @@
 // 優先順位：手首の可動域（掌屈・背屈・橈屈・尺屈）→ 肘 → 肩 → 鎖骨 → 脊柱 → 骨盤 → 股関節高さ（しゃがむ）
 // 脚は足先を床に固定した 2 ボーン IK で解き、腰の沈みに応じて足幅（開脚）と膝の向きを広げる。
 // 最後に頸椎・頭部を手元へ向ける（下を向く）。それでも届かない場合のみ全身をスライドさせる。
+//
+// 左右の手は同時に動かせる。腕の状態（鎖骨・上腕・肘・手の向き）は側ごとに保持し、
+// 体幹（骨盤・脊柱・ルート・脚・頭）は共有する。両手で同時にリーチするときは
+// 同じ体で 2 つのターゲットを同時に追従させる（solveTwo）。
 
 import * as THREE from 'three';
 import { AXES, CHANNELS, setSigned, signedOf } from './rom.js';
@@ -35,18 +39,20 @@ const LIM = {
 // 尻餅（リラックス）姿勢の設計値。骨盤の高さ root.y が下がるにつれて、
 // 足を前へ出し・左右へ開き・膝を上へ向ける（0 = 立位、1 = 尻餅）。
 const SIT = {
-  rootY: -0.70,                       // 骨盤を床の高さまで下ろす
-  hipsX: -0.34,                       // 骨盤を後ろへ傾ける [rad]
-  spine: [{ x: 0.22, y: 0, z: 0 }, { x: 0.22, y: 0, z: 0 }, { x: 0.14, y: 0, z: 0 }], // 背中を丸める
-  footOut: 0.36,                      // 足首を左右へ開く量 [m]（片足、レスト位置からの追加ぶん）
-  footFwd: 0.56,                      // 足首を前へ出す量 [m]
-  footLift: 0.008,                    // 足首をレストより上げる量 [m]
-  kneePole: [0.36, 0.92, 0.14],       // 膝を向ける方向（外・上・前）
-  footPitch: -0.72,                   // つま先を上げる [rad]
-  footYaw: 0.34,                      // つま先を外へ [rad]
-  handAlong: 0.46,                    // 手首を置く太腿上の位置（股関節→膝の割合）
-  handUp: 0.056,                      // 太腿の面から上へ [m]
-  handOut: 0.03,                      // 外へ [m]
+  rootY: -0.70,                       // 骨盤を床の高さまで下ろす（尻餅の基準）
+  seatDrop: 0.02,                     // 骨盤原点から臀が床につくまでの下がり量 [m]
+  hipsX: -0.30,                       // 骨盤を後ろへ傾ける [rad]
+  spine: [{ x: 0.18, y: 0, z: 0 }, { x: 0.18, y: 0, z: 0 }, { x: 0.10, y: 0, z: 0 }], // 背中を丸める
+  footOut: 0.34,                      // 足首を左右へ開く量 [m]（片足、レスト位置からの追加ぶん）
+  footFwd: 0.54,                      // 足首を前へ出す量 [m]
+  footLift: 0.0,                      // 足首をレストより上げる量 [m]
+  ankleY: 0.028,                      // 尻餅のときの足首の高さ（床から少し浮く）[m]
+  kneePole: [0.40, 0.86, 0.30],       // 膝を向ける方向（外・上・前）
+  footPitch: -0.55,                   // つま先を上げる [rad]
+  footYaw: 0.30,                      // つま先を外へ [rad]
+  handAlong: 0.42,                    // 手首を置く太腿上の位置（股関節→膝の割合）
+  handUp: 0.075,                      // 太腿の面から上へ [m]
+  handOut: 0.015,                     // 外へ [m]
   elbowPole: [0.8, -0.2, -0.6],       // 肘を向ける方向（外・下・後ろ）。x は左右で反転
 };
 
@@ -101,6 +107,10 @@ const _qHeadW = new THREE.Quaternion();
 const _qRel = new THREE.Quaternion();
 const _qTmp = new THREE.Quaternion();
 const _m4 = new THREE.Matrix4();
+const _p1 = new THREE.Vector3();
+const _p2 = new THREE.Vector3();
+const _p3 = new THREE.Vector3();
+const _p4 = new THREE.Vector3();
 
 function setEuler(bone, e) {
   _eul.set(e.x, e.y, e.z, EULER);
@@ -145,14 +155,20 @@ export class ReachSolver {
     this.side = side;
     this.updateWorld = updateWorld;
     this.hipsRest = core.hips.position.clone();
+    // 鎖骨ボーンのレスト位置（Mixamo では親に対するオフセットを持つ）
+    this.clavRest = { left: rig.left.clav.position.clone(), right: rig.right.clav.position.clone() };
+    // 貫通回避のために鎖骨へ加えた平行移動（レスト位置からの相対値、スナップショットで補間する）
+    this.clavOff = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 
     this.root = new THREE.Vector3();
     this.slide = new THREE.Vector3();
     this.hipsE = { x: 0, y: 0, z: 0 };
     this.spineE = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
-    this.clavE = { x: 0, y: 0, z: 0 };
-    this.armQ = new THREE.Quaternion();
-    this.elbow = 0;
+    // 腕の状態は側ごとに持つ（同時ドラッグのため）
+    this.arms = {
+      left: { clavE: { x: 0, y: 0, z: 0 }, armQ: new THREE.Quaternion(), elbow: 0, handW: 0, relaxArmSet: false },
+      right: { clavE: { x: 0, y: 0, z: 0 }, armQ: new THREE.Quaternion(), elbow: 0, handW: 0, relaxArmSet: false },
+    };
     this.neckQ = new THREE.Quaternion();
     this.headQ = new THREE.Quaternion();
     this.active = false;
@@ -164,9 +180,7 @@ export class ReachSolver {
     // リラックス（尻餅）姿勢：relaxW = 使っていない腕を太腿の上へ置く重み、
     // handW = 操作中の手を太腿の上へ置く重み（ドラッグを始めると 0 になる）
     this.relaxW = 0;
-    this.handW = 0;
     this.restArms = { left: neutralRestArm(), right: neutralRestArm() };
-    this.relaxArmSet = false; // この側の手をリラックス姿勢から動かしたか
     this.metrics = { armDeg: 0, elbowDeg: 0, bendDeg: 0, squatCm: 0, stanceCm: 0, lookDeg: 0, slideCm: 0, relax: 0 };
 
     // スクラッチ
@@ -181,10 +195,13 @@ export class ReachSolver {
     this._qFore = new THREE.Quaternion();
     this._qArm = new THREE.Quaternion();
     this._axis = new THREE.Vector3();
+    // 体の貫通を防ぐ衝突体（カプセル）
+    this._colliders = null;
+    this._armIdx = { left: 5, right: 10 };
 
-    this._J = new Float64Array(3 * 32);
-    this._W = new Float64Array(32);
-    this._dof = new Array(32);
+    this._J = new Float64Array(3 * 64);
+    this._W = new Float64Array(64);
+    this._dof = new Array(64);
     this._dofs = this.buildDofs();
   }
 
@@ -201,6 +218,11 @@ export class ReachSolver {
     return d;
   }
 
+  // 現在の側の腕状態（内部用）
+  armState(sideKey = this.side) {
+    return this.arms[sideKey] || this.arms[this.side];
+  }
+
   /* ------------------------------------------------------------------ */
   /* 状態操作                                                            */
   /* ------------------------------------------------------------------ */
@@ -210,9 +232,13 @@ export class ReachSolver {
     this.slide.set(0, 0, 0);
     zeroE(this.hipsE);
     this.spineE.forEach(zeroE);
-    zeroE(this.clavE);
-    this.armQ.identity();
-    this.elbow = 0;
+    for (const k of ['left', 'right']) {
+      zeroE(this.arms[k].clavE);
+      this.arms[k].armQ.identity();
+      this.arms[k].elbow = 0;
+      this.arms[k].handW = 0;
+      this.arms[k].relaxArmSet = false;
+    }
     this.neckQ.identity();
     this.headQ.identity();
     this.active = false;
@@ -221,28 +247,38 @@ export class ReachSolver {
     this.lookPitch = 0;
     this.lookYaw = 0;
     this.relaxW = 0;
-    this.handW = 0;
     this.restArms = { left: neutralRestArm(), right: neutralRestArm() };
-    this.relaxArmSet = false;
     this.metrics = { armDeg: 0, elbowDeg: 0, bendDeg: 0, squatCm: 0, stanceCm: 0, lookDeg: 0, slideCm: 0, relax: 0 };
+    for (const k of ['left', 'right']) {
+      this.clavOff[k].set(0, 0, 0);
+      this.rig[k].clav.position.copy(this.clavRest[k]);
+    }
   }
 
   snapshot() {
+    const arms = {};
+    for (const k of ['left', 'right']) {
+      arms[k] = {
+        clavE: { ...this.arms[k].clavE },
+        armQ: this.arms[k].armQ.clone(),
+        elbow: this.arms[k].elbow,
+        handW: this.arms[k].handW,
+        relaxArmSet: this.arms[k].relaxArmSet,
+      };
+    }
     return {
       root: this.root.clone(),
       slide: this.slide.clone(),
       hipsE: { ...this.hipsE },
       spineE: this.spineE.map((e) => ({ ...e })),
-      clavE: { ...this.clavE },
-      armQ: this.armQ.clone(),
-      elbow: this.elbow,
+      arms,
       neckQ: this.neckQ.clone(),
       headQ: this.headQ.clone(),
       activity: this.activity,
       lookPitch: this.lookPitch,
       lookYaw: this.lookYaw,
       relaxW: this.relaxW,
-      handW: this.handW,
+      clavOff: { left: this.clavOff.left.clone(), right: this.clavOff.right.clone() },
       restArms: { left: cloneRestArm(this.restArms.left), right: cloneRestArm(this.restArms.right) },
     };
   }
@@ -253,16 +289,17 @@ export class ReachSolver {
       slide: new THREE.Vector3(),
       hipsE: { x: 0, y: 0, z: 0 },
       spineE: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }],
-      clavE: { x: 0, y: 0, z: 0 },
-      armQ: new THREE.Quaternion(),
-      elbow: 0,
+      arms: {
+        left: { clavE: { x: 0, y: 0, z: 0 }, armQ: new THREE.Quaternion(), elbow: 0, handW: 0, relaxArmSet: false },
+        right: { clavE: { x: 0, y: 0, z: 0 }, armQ: new THREE.Quaternion(), elbow: 0, handW: 0, relaxArmSet: false },
+      },
       neckQ: new THREE.Quaternion(),
       headQ: new THREE.Quaternion(),
       activity: 0,
       lookPitch: 0,
       lookYaw: 0,
       relaxW: 0,
-      handW: 0,
+      clavOff: { left: new THREE.Vector3(), right: new THREE.Vector3() },
       restArms: { left: neutralRestArm(), right: neutralRestArm() },
     };
   }
@@ -279,7 +316,6 @@ export class ReachSolver {
     this.lookPitch = o.lookPitch;
     this.lookYaw = o.lookYaw;
     this.relaxW = o.relaxW;
-    this.handW = o.handW;
     for (const k of ['left', 'right']) {
       this.restArms[k].armQ.copy(o.restArms[k].armQ);
       this.restArms[k].elbow = o.restArms[k].elbow;
@@ -290,13 +326,14 @@ export class ReachSolver {
   }
 
   // この側の腕を「太腿の上に置いた」状態へ戻す（リラックス姿勢で手を切り替えたとき）
-  resetArmToRest() {
-    const rest = this.restArms[this.side];
-    zeroE(this.clavE);
-    this.armQ.copy(rest.armQ);
-    this.elbow = rest.elbow;
-    this.handW = 1;
-    this.relaxArmSet = false;
+  resetArmToRest(sideKey = this.side) {
+    const rest = this.restArms[sideKey];
+    const arm = this.arms[sideKey];
+    zeroE(arm.clavE);
+    arm.armQ.copy(rest.armQ);
+    arm.elbow = rest.elbow;
+    arm.handW = 1;
+    arm.relaxArmSet = false;
   }
 
   lerpSnapshot(a, b, t) {
@@ -304,16 +341,20 @@ export class ReachSolver {
     this.slide.lerpVectors(a.slide, b.slide, t);
     lerpE(this.hipsE, a.hipsE, b.hipsE, t);
     for (let i = 0; i < 3; i++) lerpE(this.spineE[i], a.spineE[i], b.spineE[i], t);
-    lerpE(this.clavE, a.clavE, b.clavE, t);
-    this.armQ.slerpQuaternions(a.armQ, b.armQ, t);
-    this.elbow = a.elbow + (b.elbow - a.elbow) * t;
+    for (const k of ['left', 'right']) {
+      lerpE(this.arms[k].clavE, a.arms[k].clavE, b.arms[k].clavE, t);
+      this.arms[k].armQ.slerpQuaternions(a.arms[k].armQ, b.arms[k].armQ, t);
+      this.arms[k].elbow = a.arms[k].elbow + (b.arms[k].elbow - a.arms[k].elbow) * t;
+      this.arms[k].handW = a.arms[k].handW + (b.arms[k].handW - a.arms[k].handW) * t;
+      this.arms[k].relaxArmSet = b.arms[k].relaxArmSet;
+    }
     this.neckQ.slerpQuaternions(a.neckQ, b.neckQ, t);
     this.headQ.slerpQuaternions(a.headQ, b.headQ, t);
     this.activity = a.activity + (b.activity - a.activity) * t;
     this.lookPitch = a.lookPitch + (b.lookPitch - a.lookPitch) * t;
     this.lookYaw = a.lookYaw + (b.lookYaw - a.lookYaw) * t;
     this.relaxW = a.relaxW + (b.relaxW - a.relaxW) * t;
-    this.handW = a.handW + (b.handW - a.handW) * t;
+    for (const k of ['left', 'right']) this.clavOff[k].lerpVectors(a.clavOff[k], b.clavOff[k], t);
     for (const k of ['left', 'right']) {
       this.restArms[k].armQ.slerpQuaternions(a.restArms[k].armQ, b.restArms[k].armQ, t);
       this.restArms[k].elbow = a.restArms[k].elbow + (b.restArms[k].elbow - a.restArms[k].elbow) * t;
@@ -324,14 +365,15 @@ export class ReachSolver {
   }
 
   updateMetrics() {
-    const armAng = 2 * Math.acos(Math.min(1, Math.abs(this.armQ.w)));
+    const arm = this.armState();
+    const armAng = 2 * Math.acos(Math.min(1, Math.abs(arm.armQ.w)));
     const bend = this.hipsE.x + this.spineE[0].x + this.spineE[1].x + this.spineE[2].x;
     const squat = Math.max(0, -this.root.y);
     this.spread = this.currentSpread();
     const look = deg(this.lookPitch);
     this.metrics = {
       armDeg: deg(armAng),
-      elbowDeg: deg(this.elbow) + REST_ELBOW_DEG, // 解剖学的な肘の屈曲角（レストで約 40°）
+      elbowDeg: deg(arm.elbow) + REST_ELBOW_DEG, // 解剖学的な肘の屈曲角（レストで約 40°）
       bendDeg: deg(bend),
       squatCm: squat * 100,
       stanceCm: this.spread * 17,
@@ -352,14 +394,24 @@ export class ReachSolver {
     return smoothstep(0.34, 0.70, -this.root.y);
   }
 
+  // 尻餅のとき、臀が床に接している高さまで骨盤を下げる。
+  // 骨盤原点から下へ「臀の厚み」だけ下げて接地させる。
+  sitSeatRootY() {
+    return -(this.hipsRest.y - SIT.seatDrop);
+  }
+
   footTarget(k, out) {
     const L = this.legs[k];
     const sign = k === 'left' ? 1 : -1;
     const spread = this.currentSpread();
     const sit = this.sitFactor();
+    // 尻餅では足首を床につけたまま前へ伸ばす（ Resta の足首高さを 0 にする）
+    const ankleY = sit > 0.5
+      ? SIT.ankleY * sit
+      : L.ankleRest.y + (this.root.y > 0 ? this.root.y * 0.8 : 0);
     out.set(
       L.ankleRest.x + this.root.x + this.slide.x + sign * ((1 - sit) * spread * 0.17 + sit * SIT.footOut),
-      L.ankleRest.y + (this.root.y > 0 ? this.root.y * 0.8 : 0) + sit * SIT.footLift,
+      ankleY,
       L.ankleRest.z + this.root.z + this.slide.z + sit * SIT.footFwd
     );
     return out;
@@ -378,12 +430,14 @@ export class ReachSolver {
     const keepRoot = this.root.clone();
     const keepSlide = this.slide.clone();
 
-    s.root.set(0, SIT.rootY, 0);
+    // 骨盤の高さ：臀が床に接する高さに置く
+    // （骨盤原点よりわずかに下で接地し、-sqlite傾けぶんは後で詰める）
+    s.root.set(0, this.sitSeatRootY(), 0);
     s.hipsE.x = SIT.hipsX;
     for (let i = 0; i < 3; i++) s.spineE[i].x = SIT.spine[i].x;
     s.activity = 1;
     s.relaxW = 1;
-    s.handW = 1;
+    for (const k of ['left', 'right']) s.arms[k].handW = 1;
 
     // 体幹・脚の基本姿勢を一度ボーンへ反映して、肩・股関節・膝の位置を得る
     this.root.copy(s.root);
@@ -395,6 +449,7 @@ export class ReachSolver {
     c.head.quaternion.identity();
     for (const k of ['left', 'right']) {
       const r = this.rig[k];
+      r.clav.position.copy(this.clavRest[k]);
       r.clav.quaternion.identity();
       r.arm.quaternion.identity();
       r.foreArm.quaternion.identity();
@@ -460,13 +515,115 @@ export class ReachSolver {
       s.restArms[k].handQ.copy(foreWorld.invert().multiply(qW));
     }
 
-    // 操作中の側の腕は、そのまま「太腿の上に置いた腕」から始める
-    s.armQ.copy(s.restArms[this.side].armQ);
-    s.elbow = s.restArms[this.side].elbow;
-
     this.root.copy(keepRoot);
     this.slide.copy(keepSlide);
     return s;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 体の衝突（腕・手が体を貫かないようにする）                            */
+  /* ------------------------------------------------------------------ */
+
+  // 胴体・頭・脚・腕のカプセル（線分 a-b、半径 r）を現在位置から作り直す
+  buildColliders() {
+    const c = this.core;
+    const list = [];
+    const seg = (boneA, boneB, radius) => {
+      list.push({
+        a: boneA.getWorldPosition(new THREE.Vector3()),
+        b: boneB.getWorldPosition(new THREE.Vector3()),
+        r: radius,
+      });
+    };
+    // 骨盤 → 脊柱 → 頸椎 → 頭
+    seg(c.hips, c.spine[0], 0.115);
+    seg(c.spine[0], c.spine[1], 0.105);
+    seg(c.spine[1], c.spine[2], 0.095);
+    seg(c.spine[2], c.neck, 0.075);
+    seg(c.neck, c.head, 0.085);
+    for (const k of ['left', 'right']) {
+      const r = this.rig[k];
+      seg(r.clav, r.arm, 0.062);
+      seg(r.arm, r.foreArm, 0.048);
+      seg(r.foreArm, r.hand, 0.038);
+      seg(this.legs[k].upLeg, this.legs[k].leg, 0.075);
+      seg(this.legs[k].leg, this.legs[k].foot, 0.058);
+    }
+    this._colliders = list;
+    this._armIdx = { left: 5, right: 10 };
+    return list;
+  }
+
+  // 点 p から線分 ab への最近点と距離を返す
+  static closestOnSegment(p, a, b, out) {
+    _dir.subVectors(b, a);
+    const len2 = _dir.lengthSq();
+    if (len2 < 1e-9) { out.copy(a); return out.distanceTo(p); }
+    let t = _t.subVectors(p, a).dot(_dir) / len2;
+    t = clamp(t, 0, 1);
+    out.copy(a).addScaledVector(_dir, t);
+    return out.distanceTo(p);
+  }
+
+  // 点が体の内部にある（または表面から grabRadius 以内）なら外へ押し出す
+  // 返り値: 押し出し量 [m]
+  pushOutOfBody(p, grabRadius = 0.012, excludeIdx = -1) {
+    this.buildColliders();
+    let pushed = 0;
+    for (let j = 0; j < this._colliders.length; j++) {
+      if (excludeIdx >= 0 && j >= excludeIdx && j < excludeIdx + 3) continue;
+      const col = this._colliders[j];
+      const cp = _k;
+      const dist = ReachSolver.closestOnSegment(p, col.a, col.b, cp);
+      const minD = col.r + grabRadius;
+      if (dist < minD) {
+        const push = minD - dist;
+        pushed = Math.max(pushed, push);
+        let dir = _d.subVectors(p, cp);
+        if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
+        dir.normalize();
+        p.addScaledVector(dir, push);
+      }
+    }
+    return pushed;
+  }
+
+  // 手首の位置が体（胴体・頭・脚・腕）に埋まっているなら外へ逃がす。
+  // 触れてもよいが、貫通はしない：表面 + 手首の太さぶんまで押し出す。
+  // 押し出した移動量のぶんだけ腕全体を平行移動させる（鎖骨を同じ量だけ動かす）。
+  resolveBodyPenetration(sideKey) {
+    const r = this.rig[sideKey];
+    this.buildColliders();
+    const cols = this._colliders;
+    const skip = this._armIdx[sideKey];
+    const before = r.hand.getWorldPosition(_p2);
+    const p = _p1.copy(before);
+    const rad = 0.036;
+    for (let it = 0; it < 6; it++) {
+      for (let j = 0; j < cols.length; j++) {
+        // 自分の腕のカプセルは手首を含むので対象外
+        if (j >= skip && j < skip + 3) continue;
+        const col = cols[j];
+        const dist = ReachSolver.closestOnSegment(p, col.a, col.b, _k);
+        const minD = col.r + rad;
+        if (dist < minD) {
+          _d.subVectors(p, _k);
+          if (_d.lengthSq() < 1e-10) _d.set(0, 0, 1);
+          _d.normalize();
+          p.addScaledVector(_d, minD - dist);
+        }
+      }
+    }
+    const dx = p.x - before.x, dy = p.y - before.y, dz = p.z - before.z;
+    if (dx * dx + dy * dy + dz * dz < 1e-10) return 0;
+    r.clav.position.x += dx;
+    r.clav.position.y += dy;
+    r.clav.position.z += dz;
+    this.clavOff[sideKey].x += dx;
+    this.clavOff[sideKey].y += dy;
+    this.clavOff[sideKey].z += dz;
+    this.updateWorld();
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
 
   /* ------------------------------------------------------------------ */
@@ -475,12 +632,20 @@ export class ReachSolver {
 
   // mode: 'wrist' = 手首の 2 自由度だけ / 'body' = 手首を固定して残り / 'all' = すべて
   // opts.lockWrist: 手首の角度を変えずに体だけで届かせる（前腕回旋ドラッグ用）
-  solve(target, gLocal, opts) {
+  // opts.sideKey: 対象側（省略時は this.side）
+  solve(target, gLocal, opts = {}) {
+    const sideKey = opts.sideKey || this.side;
+    this.buildColliders();
+    return this.solveOne(target, gLocal, sideKey, opts);
+  }
+
+  solveOne(target, gLocal, sideKey, opts = {}) {
     this.active = true;
-    this.relaxArmSet = true; // この側の手を動かし始めたら、手首の角度どおりに手を向ける
-    this.handW = 0;
-    const r = this.rig[this.side];
-    const a = this.angles[this.side];
+    const arm = this.armState(sideKey);
+    arm.relaxArmSet = true; // この側の手を動かし始めたら、手首の角度どおりに手を向ける
+    arm.handW = 0;
+    const r = this.rig[sideKey];
+    const a = this.angles[sideKey];
     const P = this._P;
     const lockWrist = !!(opts && opts.lockWrist);
 
@@ -491,7 +656,7 @@ export class ReachSolver {
         r.hand.localToWorld(P);
         _e.subVectors(target, P);
         if (_e.lengthSq() < 1e-8) return;
-        this.step(_e, P, a, r, mode);
+        this.step(_e, P, a, r, mode, sideKey);
       }
     };
 
@@ -529,96 +694,274 @@ export class ReachSolver {
       this.clampRootForLegs();
     }
 
+    // 腕が体に触れた／めり込みかけたぶんを押し戻す（貫通を防ぐ）
+    this.pushArmsOutOfBody();
+
     this.updateWorld();
     P.copy(gLocal);
     r.hand.localToWorld(P);
     this.lastError = _e.subVectors(target, P).length();
-    this.solveHeadLook(P, gLocal);
+    this.solveHeadLook(P, gLocal, sideKey);
     this.updateMetrics();
     return this.lastError;
   }
 
-  step(e, P, a, r, mode = 'all') {
-    const core = this.core;
-    r.foreArm.getWorldQuaternion(this._qFore);
-    r.arm.getWorldQuaternion(this._qArm);
-    r.hand.getWorldPosition(this._pHand);
-    r.foreArm.getWorldPosition(this._pFore);
-    r.arm.getWorldPosition(this._pArm);
-    r.clav.getWorldPosition(this._pClav);
-    core.hips.getWorldPosition(this._pHips);
-    for (let i = 0; i < 3; i++) core.spine[i].getWorldPosition(this._pSpine[i]);
-
-    const J = this._J;
-    const W = this._W;
-    const D = this._dof;
-    const ex = e.x, ey = e.y, ez = e.z;
-    let n = 0;
-
-    // 回転 DOF の列：J = axis × (P − origin)
-    const pushRot = (ax, ay, az, ox, oy, oz, w, meta) => {
-      const rx = P.x - ox, ry = P.y - oy, rz = P.z - oz;
-      J[3 * n] = ay * rz - az * ry;
-      J[3 * n + 1] = az * rx - ax * rz;
-      J[3 * n + 2] = ax * ry - ay * rx;
-      W[n] = w;
-      D[n] = meta;
-      n++;
-    };
-
-    const wristLim = (ch) => {
-      const c = CHANNELS[ch];
-      const s = signedOf(a, ch);
-      if (s >= AXES[c.pos].limit - 1e-4) return 1;
-      if (s <= -AXES[c.neg].limit + 1e-4) return -1;
-      return 0;
-    };
-
-    for (const m of this._dofs) {
-      switch (m.k) {
-        case 'wrist': {
-          this._axis.copy(m.ch === 'flexExt' ? r.rest.eFlex : r.rest.eDev).applyQuaternion(this._qFore);
-          pushRot(this._axis.x, this._axis.y, this._axis.z, this._pHand.x, this._pHand.y, this._pHand.z, m.w, { k: 'wrist', ch: m.ch, lim: wristLim(m.ch) });
-          break;
-        }
-        case 'elbow': {
-          this._axis.copy(r.elbowAxis).applyQuaternion(this._qArm).normalize();
-          const lim = this.elbow >= LIM.elbow[1] - 1e-4 ? 1 : (this.elbow <= LIM.elbow[0] + 1e-4 ? -1 : 0);
-          pushRot(this._axis.x, this._axis.y, this._axis.z, this._pFore.x, this._pFore.y, this._pFore.z, m.w, { k: 'elbow', lim });
-          break;
-        }
-        case 'arm': {
-          const ax = AX[m.ax];
-          pushRot(ax.x, ax.y, ax.z, this._pArm.x, this._pArm.y, this._pArm.z, m.w, { k: 'arm', ax: m.ax, lim: 0 });
-          break;
-        }
-        case 'clav': {
-          const ax = AX[m.ax];
-          pushRot(ax.x, ax.y, ax.z, this._pClav.x, this._pClav.y, this._pClav.z, m.w, { k: 'clav', ax: m.ax, lim: 0 });
-          break;
-        }
-        case 'spine': {
-          const ax = AX[m.ax];
-          const p = this._pSpine[m.i];
-          pushRot(ax.x, ax.y, ax.z, p.x, p.y, p.z, m.w, { k: 'spine', i: m.i, ax: m.ax, lim: 0 });
-          break;
-        }
-        case 'hips': {
-          const ax = AX[m.ax];
-          pushRot(ax.x, ax.y, ax.z, this._pHips.x, this._pHips.y, this._pHips.z, m.w, { k: 'hips', ax: m.ax, lim: 0 });
-          break;
-        }
-        case 'root': {
-          const ax = AX[m.ax];
-          J[3 * n] = ax.x; J[3 * n + 1] = ax.y; J[3 * n + 2] = ax.z;
-          const lim = this.root.getComponent(m.ax) >= LIM.root[m.ax][1] - 1e-4 ? 1 : (this.root.getComponent(m.ax) <= LIM.root[m.ax][0] + 1e-4 ? -1 : 0);
-          W[n] = m.w;
-          D[n] = { k: 'root', ax: m.ax, lim };
-          n++;
-          break;
+  // 両腕（上腕・前腕・手首）が体や反対側の腕にめり込んだぶんを押し戻す。
+  // 上腕の付け根（肩）の位置を押し出し量ぶん動かすことで、腕全体を外へ逃がす。
+  pushArmsOutOfBody() {
+    this.updateWorld();
+    this.buildColliders();
+    const cols = this._colliders;
+    const n = cols.length;
+    const armIdx = this._armIdx;
+    const pts = [
+      { t: 0, rad: 0.036 },    // 手首（手の付け根）
+      { t: 0, rad: 0.026 },    // 肘（前腕の付け根）
+      { t: 0.55, rad: 0.040 }, // 上腕の中ほど
+    ];
+    let moved = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const k of ['left', 'right']) {
+        const r = this.rig[k];
+        const idx = armIdx[k];
+        const bones = [r.hand, r.foreArm, r.arm];
+        for (let q = 0; q < pts.length; q++) {
+          const pt = pts[q];
+          bones[q].getWorldPosition(_p1);
+          if (q === 2) {
+            r.foreArm.getWorldPosition(_p2);
+            _p1.lerp(_p2, pt.t);
+          }
+          const before = _p4.copy(_p1);
+          for (let j = 0; j < n; j++) {
+            // 自分の腕のカプセルは自分自身と交差するので対象外
+            if (j >= idx && j < idx + 3) continue;
+            const col = cols[j];
+            const dist = ReachSolver.closestOnSegment(_p1, col.a, col.b, _k);
+            const minD = col.r + pt.rad;
+            if (dist < minD) {
+              _d.subVectors(_p1, _k);
+              if (_d.lengthSq() < 1e-10) _d.set(0, 0, 1);
+              _d.normalize();
+              _p1.addScaledVector(_d, minD - dist);
+            }
+          }
+          const px = _p1.x - before.x, py = _p1.y - before.y, pz = _p1.z - before.z;
+          const d2 = px * px + py * py + pz * pz;
+          if (d2 > 1e-10) {
+            // 肩の付け根を押し出し量ぶん動かし、腕全体を外へ逃がす
+            r.clav.position.x += px; r.clav.position.y += py; r.clav.position.z += pz;
+            this.clavOff[k].x += px; this.clavOff[k].y += py; this.clavOff[k].z += pz;
+            moved += Math.sqrt(d2);
+            this.updateWorld();
+          }
         }
       }
     }
+    return moved;
+  }
+
+  // 両手を同時に追従させる。items: [{ side, target:Vector3, gLocal:Vector3 }]
+  // 同じ体（骨盤・脊柱・ルート）で 2 つのターゲットを同時に満たす。
+  solveTwo(items) {
+    if (!items.length) return 0;
+    if (items.length === 1) return this.solve(items[0].target, items[0].gLocal, { sideKey: items[0].side });
+    this.active = true;
+    this.buildColliders();
+    for (const it of items) {
+      const arm = this.armState(it.side);
+      arm.relaxArmSet = true;
+      arm.handW = 0;
+    }
+
+    const s1 = {
+      it: items[0], r: this.rig[items[0].side], a: this.angles[items[0].side], sideKey: items[0].side,
+      P: new THREE.Vector3(), e: new THREE.Vector3(),
+    };
+    const s2 = {
+      it: items[1], r: this.rig[items[1].side], a: this.angles[items[1].side], sideKey: items[1].side,
+      P: new THREE.Vector3(), e: new THREE.Vector3(),
+    };
+
+    const measure = (s) => {
+      this.updateWorld();
+      s.P.copy(s.it.gLocal);
+      s.r.hand.localToWorld(s.P);
+      s.e.subVectors(s.it.target, s.P);
+    };
+    const iterate = (iters, mode = 'body') => {
+      for (let it = 0; it < iters; it++) {
+        measure(s1);
+        measure(s2);
+        if (s1.e.lengthSq() < 1e-8 && s2.e.lengthSq() < 1e-8) return;
+        this.step(s1.e, s1.P, s1.a, s1.r, mode, s1.sideKey, {
+          e: s2.e, P: s2.P, a: s2.a, r: s2.r, sideKey: s2.sideKey,
+        });
+      }
+    };
+
+    // 優先 1：まず両手の手首の可動域を使う
+    iterate(14, 'wrist');
+    // 優先 2：手首を固定したまま、肘・肩・体幹・骨盤・ルートで両手を同時に追う
+    for (let k = 0; k < 3; k++) {
+      iterate(20, 'body');
+      iterate(8, 'wrist');
+    }
+    iterate(16, 'body');
+
+    // 脚が届くようにルート高さを下げ、下げたぶん手先を再調整
+    for (let k = 0; k < 4; k++) {
+      if (!this.clampRootForLegs()) break;
+      iterate(24, 'body');
+    }
+    iterate(40, 'body');
+
+    // それでも届かない場合は全身スライド（最後の手段）
+    for (let k = 0; k < 3; k++) {
+      measure(s1);
+      measure(s2);
+      const worst = s1.e.length() >= s2.e.length() ? s1.e : s2.e;
+      if (worst.length() < 0.008) break;
+      const sx = clamp(this.slide.x + worst.x, LIM.slide[0][0], LIM.slide[0][1]);
+      const sz = clamp(this.slide.z + worst.z, LIM.slide[2][0], LIM.slide[2][1]);
+      if (sx === this.slide.x && sz === this.slide.z) break;
+      this.slide.x = sx;
+      this.slide.z = sz;
+      iterate(24, 'body');
+      this.clampRootForLegs();
+      iterate(16, 'body');
+    }
+
+    // 手首を優先した解が局所解に詰まったときは、手首を中立へ戻して体だけで届かせる
+    measure(s1);
+    measure(s2);
+    if (s1.e.length() + s2.e.length() > 0.012) {
+      for (const s of [s1, s2]) {
+        s.a.flex = 0; s.a.ext = 0; s.a.radial = 0; s.a.ulnar = 0;
+        this.applyWrist(s.r, s.a);
+      }
+      for (let k = 0; k < 3; k++) {
+        iterate(60, 'body');
+        if (!this.clampRootForLegs()) break;
+      }
+      iterate(40, 'body');
+    }
+
+    // 腕が体や反対側の腕にめり込んだぶんを押し戻す
+    this.pushArmsOutOfBody();
+
+    measure(s1);
+    measure(s2);
+    const total = s1.e.length() + s2.e.length();
+    this.solveHeadLook(s1.P, s1.it.gLocal, s1.sideKey);
+    this.solveHeadLook(s2.P, s2.it.gLocal, s2.sideKey);
+    this.lastError = total;
+    this.updateMetrics();
+    return total;
+  }
+
+
+  step(e, P, a, r, mode = 'all', sideKey = this.side, other = null) {
+    const core = this.core;
+    const arm = this.armState(sideKey);
+    const J = this._J;
+    const W = this._W;
+    const D = this._dof;
+
+    const origins = (rk) => ({
+      hand: rk.hand.getWorldPosition(new THREE.Vector3()),
+      foreArm: rk.foreArm.getWorldPosition(new THREE.Vector3()),
+      arm: rk.arm.getWorldPosition(new THREE.Vector3()),
+      clav: rk.clav.getWorldPosition(new THREE.Vector3()),
+      hips: core.hips.getWorldPosition(new THREE.Vector3()),
+      spine: [0, 1, 2].map((i) => core.spine[i].getWorldPosition(new THREE.Vector3())),
+      foreQ: rk.foreArm.getWorldQuaternion(new THREE.Quaternion()),
+      armQ: rk.arm.getWorldQuaternion(new THREE.Quaternion()),
+    });
+
+    const wristLim = (ang, ch) => {
+      const c = CHANNELS[ch];
+      const sv = signedOf(ang, ch);
+      if (sv >= AXES[c.pos].limit - 1e-4) return 1;
+      if (sv <= -AXES[c.neg].limit + 1e-4) return -1;
+      return 0;
+    };
+
+    // 指定した手の列を J/W/D に追加し、次の空きインデックスを返す
+    const addCols = (ev, Pv, ang, rk, side, o, n, tag) => {
+      const armS = this.armState(side);
+      const pushRot = (ax, ay, az, ox, oy, oz, w, meta) => {
+        const rx = Pv.x - ox, ry = Pv.y - oy, rz = Pv.z - oz;
+        J[3 * n] = ay * rz - az * ry;
+        J[3 * n + 1] = az * rx - ax * rz;
+        J[3 * n + 2] = ax * ry - ay * rx;
+        W[n] = w;
+        D[n] = meta;
+        n++;
+      };
+      const pushLin = (ax, ay, az, w, meta) => {
+        J[3 * n] = ax; J[3 * n + 1] = ay; J[3 * n + 2] = az;
+        W[n] = w;
+        D[n] = meta;
+        n++;
+      };
+      for (const m of this._dofs) {
+        switch (m.k) {
+          case 'wrist': {
+            this._axis.copy(m.ch === 'flexExt' ? rk.rest.eFlex : rk.rest.eDev).applyQuaternion(o.foreQ);
+            pushRot(this._axis.x, this._axis.y, this._axis.z, o.hand.x, o.hand.y, o.hand.z, m.w,
+              { k: 'wrist', tag, ch: m.ch, lim: wristLim(ang, m.ch) });
+            break;
+          }
+          case 'elbow': {
+            this._axis.copy(rk.elbowAxis).applyQuaternion(o.armQ).normalize();
+            const lim = armS.elbow >= LIM.elbow[1] - 1e-4 ? 1 : (armS.elbow <= LIM.elbow[0] + 1e-4 ? -1 : 0);
+            pushRot(this._axis.x, this._axis.y, this._axis.z, o.foreArm.x, o.foreArm.y, o.foreArm.z, m.w,
+              { k: 'elbow', tag, lim });
+            break;
+          }
+          case 'arm': {
+            const ax = AX[m.ax];
+            pushRot(ax.x, ax.y, ax.z, o.arm.x, o.arm.y, o.arm.z, m.w, { k: 'arm', tag, ax: m.ax, lim: 0 });
+            break;
+          }
+          case 'clav': {
+            const ax = AX[m.ax];
+            pushRot(ax.x, ax.y, ax.z, o.clav.x, o.clav.y, o.clav.z, m.w, { k: 'clav', tag, ax: m.ax, lim: 0 });
+            break;
+          }
+          case 'spine': {
+            const ax = AX[m.ax];
+            const p = o.spine[m.i];
+            pushRot(ax.x, ax.y, ax.z, p.x, p.y, p.z, m.w, { k: 'spine', tag, i: m.i, ax: m.ax, lim: 0 });
+            break;
+          }
+          case 'hips': {
+            const ax = AX[m.ax];
+            pushRot(ax.x, ax.y, ax.z, o.hips.x, o.hips.y, o.hips.z, m.w, { k: 'hips', tag, ax: m.ax, lim: 0 });
+            break;
+          }
+          case 'root': {
+            const ax = AX[m.ax];
+            const lim = this.root.getComponent(m.ax) >= LIM.root[m.ax][1] - 1e-4 ? 1
+              : (this.root.getComponent(m.ax) <= LIM.root[m.ax][0] - 1e-4 ? -1 : 0);
+            pushLin(ax.x, ax.y, ax.z, m.w, { k: 'root', tag, ax: m.ax, lim });
+            break;
+          }
+        }
+      }
+      return n;
+    };
+
+    const o1 = origins(r);
+    let n = addCols(e, P, a, r, sideKey, o1, 0, 'a');
+    const eV = other ? other.e : null;
+    const PV = other ? other.P : null;
+    const aV = other ? other.a : null;
+    const rV = other ? other.r : null;
+    const sideV = other ? other.sideKey : null;
+    const o2 = other ? origins(rV) : null;
+    if (other) n = addCols(eV, PV, aV, rV, sideV, o2, n, 'b');
 
     // 優先順位（手首だけ／体だけ）のフィルタ
     if (mode !== 'all') {
@@ -631,11 +974,12 @@ export class ReachSolver {
     for (let i = 0; i < n; i++) {
       const lim = D[i].lim;
       if (!lim) continue;
-      const g = J[3 * i] * ex + J[3 * i + 1] * ey + J[3 * i + 2] * ez;
+      const ev = D[i].tag === 'b' ? eV : e;
+      const g = J[3 * i] * ev.x + J[3 * i + 1] * ev.y + J[3 * i + 2] * ev.z;
       if ((lim > 0 && g > 0) || (lim < 0 && g < 0)) W[i] = 0;
     }
 
-    // A = J W J^T + λ² I
+    // A = Σ w J Jᵀ + λ² I,  b = Σ w Jᵀ e  →  y = A⁻¹ b
     const l2 = LIM.lambda * LIM.lambda;
     let a00 = l2, a01 = 0, a02 = 0, a11 = l2, a12 = 0, a22 = l2;
     for (let i = 0; i < n; i++) {
@@ -654,48 +998,72 @@ export class ReachSolver {
     const det = a00 * c00 + a01 * c01 + a02 * c02;
     if (Math.abs(det) < 1e-18) return;
     const inv = 1 / det;
-    const yx = (c00 * ex + c01 * ey + c02 * ez) * inv;
-    const yy = (c01 * ex + c11 * ey + c12 * ez) * inv;
-    const yz = (c02 * ex + c12 * ey + c22 * ez) * inv;
+    const solve3 = (ev) => ({
+      x: (c00 * ev.x + c01 * ev.y + c02 * ev.z) * inv,
+      y: (c01 * ev.x + c11 * ev.y + c12 * ev.z) * inv,
+      z: (c02 * ev.x + c12 * ev.y + c22 * ev.z) * inv,
+    });
+    const y1 = solve3(e);
+    const y2 = eV ? solve3(eV) : y1;
 
-    // δ を適用
+    // 各自由度へ、その手自身の誤差から求めた δ を適用する。
+    // 共有する体幹・ルートは両手の寄与を合算して 1 回だけ動かす。
+    const acc = new Map();
     for (let i = 0; i < n; i++) {
       const w = W[i];
       if (w === 0) continue;
-      let d = w * (J[3 * i] * yx + J[3 * i + 1] * yy + J[3 * i + 2] * yz);
       const m = D[i];
-      switch (m.k) {
+      const shared = m.k === 'spine' || m.k === 'hips' || m.k === 'root';
+      const key = m.k + ':' + (shared ? '' : (m.tag || '')) + ':' + (m.ch || '') + ':' + (m.ax ?? '') + ':' + (m.i ?? '');
+      const yv = m.tag === 'b' ? y2 : y1;
+      const d = w * (J[3 * i] * yv.x + J[3 * i + 1] * yv.y + J[3 * i + 2] * yv.z);
+      acc.set(key, (acc.get(key) || 0) + d);
+    }
+
+    // δ を適用
+    for (const [key, d0] of acc) {
+      const parts = key.split(':');
+      const k = parts[0], tag = parts[1], ch = parts[2], ax = parts[3] === '' ? 0 : Number(parts[3]);
+      const idx = parts[4] === '' ? 0 : Number(parts[4]);
+      const isB = tag === 'b';
+      const rk = isB ? rV : r;
+      const side = isB ? sideV : sideKey;
+      const ang = isB ? aV : a;
+      const armS = this.armState(side);
+      let d = d0;
+      switch (k) {
         case 'wrist':
-          setSigned(a, m.ch, signedOf(a, m.ch) + deg(clamp(d, -STEP.wrist, STEP.wrist)));
-          this.applyWrist(r, a); // 次の反復の評価に間に合うよう、その場で手の向きを更新
+          setSigned(ang, ch, signedOf(ang, ch) + deg(clamp(d, -STEP.wrist, STEP.wrist)));
+          this.applyWrist(rk, ang); // 次の反復の評価に間に合うよう、その場で手の向きを更新
           break;
         case 'elbow':
-          this.elbow = clamp(this.elbow + clamp(d, -STEP.rot, STEP.rot), LIM.elbow[0], LIM.elbow[1]);
-          this.applyForeArm(r, this.side, this.elbow);
+          armS.elbow = clamp(armS.elbow + clamp(d, -STEP.rot, STEP.rot), LIM.elbow[0], LIM.elbow[1]);
+          this.applyForeArm(rk, side, armS.elbow);
           break;
         case 'arm':
-          applyQuatDelta(r.arm, AX[m.ax], clamp(d, -STEP.arm, STEP.arm), LIM.armSwing);
-          this.armQ.copy(r.arm.quaternion);
+          applyQuatDelta(rk.arm, AX[ax], clamp(d, -STEP.arm, STEP.arm), LIM.armSwing);
+          armS.armQ.copy(rk.arm.quaternion);
           break;
         case 'clav':
-          applyEulerDelta(r.clav, this.clavE, AX[m.ax], clamp(d, -STEP.clav, STEP.clav), LIM.clav);
+          applyEulerDelta(rk.clav, armS.clavE, AX[ax], clamp(d, -STEP.clav, STEP.clav), LIM.clav);
           break;
         case 'spine':
-          applyEulerDelta(core.spine[m.i], this.spineE[m.i], AX[m.ax], clamp(d, -STEP.spine, STEP.spine), LIM.spine);
+          applyEulerDelta(core.spine[idx], this.spineE[idx], AX[ax], clamp(d, -STEP.spine, STEP.spine), LIM.spine);
           break;
         case 'hips':
-          applyEulerDelta(core.hips, this.hipsE, AX[m.ax], clamp(d, -STEP.hips, STEP.hips), LIM.hips);
+          applyEulerDelta(core.hips, this.hipsE, AX[ax], clamp(d, -STEP.hips, STEP.hips), LIM.hips);
           break;
         case 'root': {
-          const lim = LIM.root[m.ax];
-          const v = clamp(this.root.getComponent(m.ax) + clamp(d, -STEP.root, STEP.root), lim[0], lim[1]);
-          this.root.setComponent(m.ax, v);
+          const lim = LIM.root[ax];
+          const v = clamp(this.root.getComponent(ax) + clamp(d, -STEP.root, STEP.root), lim[0], lim[1]);
+          this.root.setComponent(ax, v);
           core.hips.position.copy(this.hipsRest).add(this.root).add(this.slide);
           break;
         }
       }
     }
   }
+
 
   // 脚の長さから骨盤の高さを制限する（下げられるところまで下げる）
   clampRootForLegs() {
@@ -722,8 +1090,8 @@ export class ReachSolver {
   // 視線：つかんだ点がレスト位置から離れたぶんだけ、その点を見る（低ければ下を向く）。
   // 頭の向きは体幹の向きに加算せず、ワールド座標で「手の方向」を向くように決める
   // （前屈しているときにさらに下を向いて顔が埋まらないように）。
-  solveHeadLook(P, gLocal) {
-    const r = this.rig[this.side];
+  solveHeadLook(P, gLocal, sideKey = this.side) {
+    const r = this.rig[sideKey];
     const headPos = this.core.head.getWorldPosition(this._pHead);
     _d.copy(P).sub(headPos);
     const hl = Math.hypot(_d.x, _d.z);
@@ -814,20 +1182,24 @@ export class ReachSolver {
     r.foreArm.quaternion.copy(_qW1).multiply(_qW2);
   }
 
-  // 前腕の回旋＋手首の屈伸・橈尺（肘の追加屈曲は elbowRad）
+  // 前腕の回旋＋手首の屈伸・橈尺（肘の追加屈曲げは elbowRad）
   poseHand(k, r, elbowRad) {
     this.applyForeArm(r, k, elbowRad);
     this.applyWrist(r, this.angles[k]);
   }
 
+  // sideKey は「操作中の手」。両腕は arms に保持された状態をそのまま反映する。
+  // つかっていない側の腕は、体的動きに応じて自然に下ろす（リラックス時は太腿の上）。
   apply(sideKey) {
     const c = this.core;
     c.hips.position.copy(this.hipsRest).add(this.root).add(this.slide);
     setEuler(c.hips, this.hipsE);
     for (let i = 0; i < 3; i++) setEuler(c.spine[i], this.spineE[i]);
+    for (const k of ['left', 'right']) this.rig[k].clav.position.copy(this.clavRest[k]).add(this.clavOff[k]);
 
     for (const k of ['left', 'right']) {
       const r = this.rig[k];
+      const arm = this.arms[k];
       if (!this.active) {
         // リーチ IK を使っていないときは、手首の角度だけをそのまま反映する
         r.clav.quaternion.identity();
@@ -836,12 +1208,14 @@ export class ReachSolver {
         continue;
       }
       const rest = this.restArms[k];
-      if (k === sideKey) {
-        setEuler(r.clav, this.clavE);
-        r.arm.quaternion.copy(this.armQ);
-        this.poseHand(k, r, this.elbow);
+      if (arm.relaxArmSet) {
+        // 動かしたことのある手は、保持している姿勢をそのまま反映
+        // （リラックス姿勢で両方まだ動かしていない場合はどちらも太腿の上の共通姿勢へ）
+        setEuler(r.clav, arm.clavE);
+        r.arm.quaternion.copy(arm.armQ);
+        this.poseHand(k, r, arm.elbow);
         // リラックス姿勢では、手を動かし始めるまで手のひらを太腿の上に伏せる
-        if (this.handW > 1e-3) r.hand.quaternion.slerp(rest.handQ, this.handW);
+        if (arm.handW > 1e-3) r.hand.quaternion.slerp(rest.handQ, arm.handW);
       } else {
         // 使っていない側の腕：体が動いたぶんだけ自然に下ろし、リラックス時は太腿の上へ置く
         const act = this.activity;
@@ -866,6 +1240,11 @@ export class ReachSolver {
       c.head.quaternion.copy(this.headQ);
       this.updateWorld();
       this.applyLegs();
+      this.updateWorld();
+      // 腕・手が体に埋まらないよう、貫通したぶんを外へ逃がす
+      // （IK で決めた腕の状態には書き戻さず、表示のときだけ補正する）
+      for (const k of ['left', 'right']) this.resolveBodyPenetration(k);
+      for (const k of ['left', 'right']) this.clavOff[k].subVectors(this.rig[k].clav.position, this.clavRest[k]);
     } else {
       c.neck.quaternion.identity();
       c.head.quaternion.identity();
