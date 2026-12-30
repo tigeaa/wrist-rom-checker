@@ -184,7 +184,7 @@ try {
   let st = await uiState();
   console.log('ui', JSON.stringify(st));
   check('初期状態：計測値パネルは畳まれている', st.gaugeCollapsed && st.gaugeDisplay === 'none');
-  check('初期状態：選択ボタンが少ない（7個以下）', st.visibleButtons.length <= 7, st.visibleButtons.join(','));
+  check('初期状態：選択ボタンが少ない（8個以下）', st.visibleButtons.length <= 8, st.visibleButtons.join(','));
   check('初期状態：画面に数値ゲージが出ていない', await page.locator('.axis-card:visible').count() === 0);
 
   // --- ホバー ---
@@ -535,6 +535,53 @@ try {
   check('「ニュートラル」で立ちに戻る', !backStand.active && backStand.pose === 'stand' && backStand.rootY === 0 && backStand.dist < 0.002, `dist=${(backStand.dist * 1000).toFixed(2)}mm`);
   check('「ニュートラル」で角度も 0 に戻る', Object.values(backStand.angles).every((v) => v < 0.05), JSON.stringify(backStand.angles));
   await shot('20-stand-again');
+
+  /* ======================================================================
+     試着クローゼット（実ブランド画像由来の 3D 在庫）
+     ====================================================================== */
+  await page.click('#wardrobeToggle');
+  await page.waitForTimeout(400);
+  const ward = await page.evaluate(() => {
+    const w = window.__wristRom.wardrobe;
+    return w ? {
+      brands: Object.keys(w.catalog.brands).length,
+      items: w.catalog.items.length,
+      worn: w.worn.slice(),
+      groups: w.group.children.length,
+      verts: w.group.children.reduce((s, g) => s + g.children.reduce((a, c) => a + c.geometry.attributes.position.count, 0), 0),
+      allColored: w.catalog.items.every((it) => /^#[0-9a-f]{6}$/i.test(it.color)),
+      allImages: w.catalog.items.every((it) => it.image && it.image.includes('assets/catalog/')),
+    } : null;
+  });
+  console.log('wardrobe', JSON.stringify(ward));
+  check('試着：12ブランド・40アイテムの画像在庫が読み込まれる', ward && ward.brands >= 12 && ward.items >= 40 && ward.allColored && ward.allImages, JSON.stringify(ward));
+  check('試着：初期コーデがスキニングメッシュとして生成される', ward && ward.groups >= 2 && ward.verts > 5000, `groups=${ward?.groups} verts=${ward?.verts}`);
+  check('試着：開いたときだけクローゼットが見える', await page.locator('#wardrobePanel').isVisible() && await page.locator('.cat-card').count() >= 40);
+
+  // カードを押して着せ替え（ブラ → Tシャツ → ワンピース）
+  await page.click('.cat-card[data-id="colorfulstandard-36"]');
+  await page.waitForTimeout(300);
+  const afterTee = await page.evaluate(() => ({
+    worn: window.__wristRom.wardrobe.worn.slice(),
+    groups: window.__wristRom.wardrobe.group.children.length,
+  }));
+  check('試着：カード選択でアイテムが着替わる', afterTee.worn.includes('colorfulstandard-36') && afterTee.groups >= 2, JSON.stringify(afterTee));
+  await shot('21-tryon-tee');
+
+  await page.click('.cat-chip[data-cat="dress"]');
+  await page.waitForTimeout(200);
+  await page.click('.cat-card[data-id="everlane-25"]');
+  await page.waitForTimeout(300);
+  const afterDress = await page.evaluate(() => ({
+    worn: window.__wristRom.wardrobe.worn.slice(),
+    skirt: window.__wristRom.wardrobe.group.children.some((g) => g.children.some((c) => /Skirt/.test(c.name))),
+  }));
+  check('試着：ワンピースのスカートが生成される', afterDress.worn.includes('everlane-25') && afterDress.skirt, JSON.stringify(afterDress));
+  await shot('22-tryon-dress');
+
+  await page.click('#wardrobeClose');
+  await page.waitForTimeout(200);
+  check('試着：閉じるとクローゼットの操作が消える', !(await page.locator('#wardrobePanel').isVisible()) && await page.locator('.cat-chip:visible').count() === 0);
 
   console.log(`\nreach checks failed: ${failures.length}`);
   for (const f of failures) console.log('  FAILED:', f);

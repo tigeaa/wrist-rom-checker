@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>手首 関節可動域チェッカー | Wrist ROM Checker</title>
-  <meta name="description" content="医療用3D人体モデルの両手をマウスで同時にドラッグし、掌屈・背屈・橈屈・尺屈・前腕回旋の可動域を参考値と比較できるチェッカー。" />
+  <title>3D 試着ルーム | Virtual Fitting Room</title>
+  <meta name="description" content="実在ブランドの下着・アパレル商品画像から生成した3Dアイテムを、ポーズ可能な人体モデルに試着できるバーチャルフィッティングルーム。" />
   <meta name="theme-color" content="#0a1418" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d2229'/%3E%3Cpath d='M5 25 13 19 27 12' fill='none' stroke='%2357e6c6' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='19' r='3' fill='%230d2229' stroke='%2357e6c6' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
@@ -36,13 +36,17 @@
       </svg>
     </div>
     <div class="brand-text">
-      <h1>手首 関節可動域チェッカー</h1>
-      <p>WRIST ROM CHECKER<span>／</span>日本人女性 158.0cm・58関節 Mixamoリグ</p>
+      <h1>3D 試着ルーム</h1>
+      <p>VIRTUAL FITTING ROOM<span>／</span>12ブランド・40アイテム<span>／</span>日本人女性 158.0cm</p>
     </div>
   </header>
 
-  <!-- 右上：最小限の操作（計測値を開く／ヘルプ） -->
+  <!-- 右上：最小限の操作（試着／計測値／ヘルプ） -->
   <div class="top-actions">
+    <button type="button" class="gauge-toggle wardrobe-toggle" id="wardrobeToggle" aria-expanded="false" aria-controls="wardrobePanel">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.4 6.4 5.1 2.6h5.8l1.7 3.8"/><path d="M3.4 6.4h9.2v7.2H3.4z"/><path d="M6.2 6.4v2.2a1.8 1.8 0 0 0 3.6 0V6.4"/></svg>
+      試着<span class="worn-badge" id="wornCount">0</span>
+    </button>
     <button type="button" class="gauge-toggle" id="gaugeToggle" aria-expanded="false" aria-controls="gaugePanel">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 12.5h11"/><path d="M4.5 12.5V8.5M8 12.5V4.5M11.5 12.5V6.8"/></svg>
       計測値
@@ -96,6 +100,26 @@
     </footer>
   </aside>
 
+  <!-- 右：試着クローゼット -->
+  <aside class="panel wardrobe-panel" id="wardrobePanel" aria-label="試着クローゼット">
+    <div class="panel-head">
+      <h2><span class="dot"></span>試着クローゼット</h2>
+      <span class="panel-meta" id="wardrobeMeta">12ブランド</span>
+      <button type="button" class="icon-btn" id="wardrobeClose" aria-label="クローゼットを閉じる">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+      </button>
+    </div>
+    <div class="wardrobe-filters">
+      <div class="cat-chips" id="catChips"></div>
+      <select id="brandSelect" aria-label="ブランドで絞り込む"></select>
+    </div>
+    <div class="outfit-strip" id="outfitStrip"></div>
+    <div class="catalog-grid" id="catalogGrid"></div>
+    <footer class="wardrobe-foot">
+      <p>商品画像から抽出した色・シルエットで3Dアイテムを生成。商品写真・価格は各ブランドの参考情報です。</p>
+    </footer>
+  </aside>
+
   <!-- 下：最小のドック -->
   <div class="dock-wrap">
     <div class="dock" role="toolbar" aria-label="操作">
@@ -122,6 +146,7 @@
   <section class="help-pop" id="helpPop" hidden aria-label="操作方法">
     <h3>操作方法</h3>
     <dl>
+      <div><dt>試着</dt><dd>右上の「試着」から実在ブランドの下着・服を選んで着せ替えできます。同じ種類は入れ替え、下着・トップス・ボトムスは重ね着可能。モデルはそのままポーズ・リラックスできるため、動いたときのフィット感も確認できます（<kbd>W</kbd> で開閉）。</dd></div>
       <div><dt>両手をドラッグ</dt><dd>右手・左手をそれぞれ独立に、同時に動かせます（マウスは片手ずつ、タッチは2本指で同時）。掴んだ点がポインタに追従し、届かないぶんは肘・肩・体幹・しゃがみ・開脚・視線・全身移動で補います。手や腕は体に触れても貫通しません。</dd></div>
       <div><dt>リラックス</dt><dd>尻餅をついて足を広げた姿勢になります。両手は太腿の上。そのまま手をドラッグして動かせます（<kbd>P</kbd> で切替）。</dd></div>
       <div><dt><kbd>Shift</kbd> ＋ ドラッグ</dt><dd>前腕を回内・回外（ひねる）します。</dd></div>
@@ -144,10 +169,10 @@
         </svg>
       </div>
       <p class="loader-kicker">WRIST ROM CHECKER</p>
-      <h2 class="loader-title" id="loaderTitle">3D人体モデルを読み込んでいます</h2>
+      <h2 class="loader-title" id="loaderTitle">3D人体モデルと試着在庫を読み込んでいます</h2>
       <div class="loader-bar"><i id="loaderFill"></i></div>
       <div class="loader-meta"><span id="loaderPct">0%</span><span id="loaderBytes">0.0 / 73.8 MB</span></div>
-      <p class="loader-note" id="loaderNote">医療用人体モデル（日本人女性 158.0cm・58関節）</p>
+      <p class="loader-note" id="loaderNote">日本人女性 158.0cm・58関節 / 実ブランド 12・40アイテム</p>
     </div>
   </div>
 

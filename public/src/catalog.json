@@ -1,0 +1,845 @@
+{
+  "generatedAt": "2026-12-30T02:23:51.976Z",
+  "brands": {
+    "wacoal": {
+      "name": "Wacoal",
+      "ja": "ワコール",
+      "site": "https://www.wacoal-america.com",
+      "url": "https://www.wacoal-america.com"
+    },
+    "aimer": {
+      "name": "Aimer",
+      "ja": "エメフィール",
+      "site": "https://www.aimer.com",
+      "url": "https://www.aimer.com"
+    },
+    "skims": {
+      "name": "SKIMS",
+      "ja": "SKIMS",
+      "site": "https://www.skims.com",
+      "url": "https://www.skims.com"
+    },
+    "muji": {
+      "name": "MUJI",
+      "ja": "無印良品",
+      "site": "https://www.muji.us",
+      "url": "https://www.muji.us"
+    },
+    "thirdlove": {
+      "name": "ThirdLove",
+      "ja": "サードラブ",
+      "site": "https://www.thirdlove.com",
+      "url": "https://www.thirdlove.com"
+    },
+    "trueandco": {
+      "name": "True&Co",
+      "ja": "トゥルーアンドコー",
+      "site": "https://www.trueandco.com",
+      "url": "https://www.trueandco.com"
+    },
+    "everlane": {
+      "name": "Everlane",
+      "ja": "エヴァーレーン",
+      "site": "https://www.everlane.com",
+      "url": "https://www.everlane.com"
+    },
+    "negative": {
+      "name": "Negative Underwear",
+      "ja": "ネガティブ",
+      "site": "https://www.negativeunderwear.com",
+      "url": "https://www.negativeunderwear.com"
+    },
+    "harperwilde": {
+      "name": "Harper Wilde",
+      "ja": "ハーパーワイルド",
+      "site": "https://www.harperwilde.com",
+      "url": "https://www.harperwilde.com"
+    },
+    "boody": {
+      "name": "Boody",
+      "ja": "ブーディ",
+      "site": "https://www.boody.com",
+      "url": "https://www.boody.com"
+    },
+    "colorfulstandard": {
+      "name": "Colorful Standard",
+      "ja": "カラフルスタンダード",
+      "site": "https://www.colorfulstandard.com",
+      "url": "https://www.colorfulstandard.com"
+    },
+    "organicbasics": {
+      "name": "Organic Basics",
+      "ja": "オーガニックベーシックス",
+      "site": "https://www.organicbasics.com",
+      "url": "https://www.organicbasics.com"
+    }
+  },
+  "items": [
+    {
+      "id": "wacoal-01",
+      "brand": "wacoal",
+      "brandJa": "ワコール",
+      "brandUrl": "https://www.wacoal-america.com",
+      "title": "Etched in Style Bralette: Night",
+      "garment": "bra",
+      "price": 8,
+      "currency": "USD",
+      "url": "https://www.wacoal-america.com/products/etched-in-style-bralette-night",
+      "image": "./assets/catalog/wacoal-01.jpg",
+      "params": {
+        "cup": 0.016,
+        "loose": 0.006
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#464141"
+    },
+    {
+      "id": "wacoal-02",
+      "brand": "wacoal",
+      "brandJa": "ワコール",
+      "brandUrl": "https://www.wacoal-america.com",
+      "title": "Heartstrings Underwire Bra: Pink Flambé",
+      "garment": "bra",
+      "price": 54,
+      "currency": "USD",
+      "url": "https://www.wacoal-america.com/products/heartstrings-underwire-bra-pink-flambe",
+      "image": "./assets/catalog/wacoal-02.jpg",
+      "params": {
+        "cup": 0.024,
+        "loose": 0.006
+      },
+      "color": "#d96b8e",
+      "imageColor": "#e17a99"
+    },
+    {
+      "id": "wacoal-03",
+      "brand": "wacoal",
+      "brandJa": "ワコール",
+      "brandUrl": "https://www.wacoal-america.com",
+      "title": "Feeling Flexible Brief: Amparo Blue",
+      "garment": "brief",
+      "price": 19,
+      "currency": "USD",
+      "url": "https://www.wacoal-america.com/products/feeling-flexible-brief-amparo-blue",
+      "image": "./assets/catalog/wacoal-03.jpg",
+      "params": {
+        "hem": 0.735,
+        "top": 0.875,
+        "loose": 0.005
+      },
+      "color": "#4b66ba",
+      "imageColor": "#6580d6"
+    },
+    {
+      "id": "wacoal-04",
+      "brand": "wacoal",
+      "brandJa": "ワコール",
+      "brandUrl": "https://www.wacoal-america.com",
+      "title": "Soft Set Short Sleeve T-Shirt: Black",
+      "garment": "tee",
+      "price": 68,
+      "currency": "USD",
+      "url": "https://www.wacoal-america.com/products/soft-set-short-sleeve-t-shirt-black",
+      "image": "./assets/catalog/wacoal-04.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.28,
+        "sleeve": 0.34,
+        "loose": 0.016
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#3e3a3f"
+    },
+    {
+      "id": "wacoal-05",
+      "brand": "wacoal",
+      "brandJa": "ワコール",
+      "brandUrl": "https://www.wacoal-america.com",
+      "title": "Winslow Full Length Pant: Pale Oak Heather",
+      "garment": "pants",
+      "price": 128,
+      "currency": "USD",
+      "url": "https://www.wacoal-america.com/products/winslow-full-length-pant-pale-oak-heather",
+      "image": "./assets/catalog/wacoal-05.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.885,
+        "loose": 0.018
+      },
+      "color": "#c7c1b9",
+      "imageColor": "#c9c5c1"
+    },
+    {
+      "id": "aimer-06",
+      "brand": "aimer",
+      "brandJa": "エメフィール",
+      "brandUrl": "https://www.aimer.com",
+      "title": "AIMER CHUANG Wirefree Tank-Style Bra",
+      "garment": "bra",
+      "price": 75.99,
+      "currency": "USD",
+      "url": "https://www.aimer.com/products/aimer-chuang-wirefree-tank-style-bra-ca172661",
+      "image": "./assets/catalog/aimer-06.jpg",
+      "params": {
+        "cup": 0.018,
+        "loose": 0.006,
+        "cami": true
+      },
+      "color": "#cbb09b",
+      "imageColor": "#cbb09b"
+    },
+    {
+      "id": "aimer-07",
+      "brand": "aimer",
+      "brandJa": "エメフィール",
+      "brandUrl": "https://www.aimer.com",
+      "title": "AIMER CHUANG Deep-V Underwire Bra",
+      "garment": "bra",
+      "price": 75.99,
+      "currency": "USD",
+      "url": "https://www.aimer.com/products/aimer-chuang-deep-v-underwire-bra-ca132662",
+      "image": "./assets/catalog/aimer-07.jpg",
+      "params": {
+        "cup": 0.026,
+        "loose": 0.006
+      },
+      "color": "#ceb9a8",
+      "imageColor": "#ceb9a8"
+    },
+    {
+      "id": "aimer-08",
+      "brand": "aimer",
+      "brandJa": "エメフィール",
+      "brandUrl": "https://www.aimer.com",
+      "title": "Aimer Lace Low-rise Briefs",
+      "garment": "brief",
+      "price": 17.99,
+      "currency": "USD",
+      "url": "https://www.aimer.com/products/aimer-lace-low-rise-briefs-am22d321",
+      "image": "./assets/catalog/aimer-08.jpg",
+      "params": {
+        "hem": 0.745,
+        "top": 0.855,
+        "loose": 0.005
+      },
+      "color": "#cbc6bf",
+      "imageColor": "#b8bcaf"
+    },
+    {
+      "id": "aimer-09",
+      "brand": "aimer",
+      "brandJa": "エメフィール",
+      "brandUrl": "https://www.aimer.com",
+      "title": "AIMER V-Neck Silk Camisole",
+      "garment": "cami",
+      "price": 88.99,
+      "currency": "USD",
+      "url": "https://www.aimer.com/products/aimer-body-v-neck-silk-camisole-am715621",
+      "image": "./assets/catalog/aimer-09.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.27,
+        "loose": 0.01,
+        "cup": 0.006
+      },
+      "color": "#dea166",
+      "imageColor": "#dea166"
+    },
+    {
+      "id": "aimer-10",
+      "brand": "aimer",
+      "brandJa": "エメフィール",
+      "brandUrl": "https://www.aimer.com",
+      "title": "AIMER CHUANG Straight Leg Lounge Pants",
+      "garment": "pants",
+      "price": 218.99,
+      "currency": "USD",
+      "url": "https://www.aimer.com/products/aimer-chuang-straight-leg-lounge-pants-ca472401",
+      "image": "./assets/catalog/aimer-10.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.885,
+        "loose": 0.02
+      },
+      "color": "#979da2",
+      "imageColor": "#979da2"
+    },
+    {
+      "id": "skims-11",
+      "brand": "skims",
+      "brandJa": "SKIMS",
+      "brandUrl": "https://www.skims.com",
+      "title": "COTTON JERSEY CAMI | SOOT",
+      "garment": "cami",
+      "price": 48,
+      "currency": "USD",
+      "url": "https://www.skims.com/products/cotton-jersey-cami-soot",
+      "image": "./assets/catalog/skims-11.jpg",
+      "params": {
+        "hem": 0.91,
+        "top": 1.26,
+        "loose": 0.009,
+        "cup": 0.008
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#3c393b"
+    },
+    {
+      "id": "skims-12",
+      "brand": "skims",
+      "brandJa": "SKIMS",
+      "brandUrl": "https://www.skims.com",
+      "title": "SKIMS BODY LIGHTLY LINED CAMI | SIENNA",
+      "garment": "cami",
+      "price": 78,
+      "currency": "USD",
+      "url": "https://www.skims.com/products/skims-body-lightly-lined-cami-sienna",
+      "image": "./assets/catalog/skims-12.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.26,
+        "loose": 0.008,
+        "cup": 0.02
+      },
+      "color": "#b56a4c",
+      "imageColor": "#b99078"
+    },
+    {
+      "id": "skims-13",
+      "brand": "skims",
+      "brandJa": "SKIMS",
+      "brandUrl": "https://www.skims.com",
+      "title": "SKIMS BODY HIGH-WAISTED PERIOD BRIEF | ONYX",
+      "garment": "brief",
+      "price": 78,
+      "currency": "USD",
+      "url": "https://www.skims.com/products/skims-body-high-waisted-period-brief-onyx",
+      "image": "./assets/catalog/skims-13.jpg",
+      "params": {
+        "hem": 0.735,
+        "top": 0.94,
+        "loose": 0.008
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#272729"
+    },
+    {
+      "id": "skims-14",
+      "brand": "skims",
+      "brandJa": "SKIMS",
+      "brandUrl": "https://www.skims.com",
+      "title": "COTTON JERSEY T-SHIRT | BASALT",
+      "garment": "tee",
+      "price": 48,
+      "currency": "USD",
+      "url": "https://www.skims.com/products/cotton-jersey-t-shirt-basalt",
+      "image": "./assets/catalog/skims-14.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.28,
+        "sleeve": 0.36,
+        "loose": 0.016
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#61514f"
+    },
+    {
+      "id": "skims-15",
+      "brand": "skims",
+      "brandJa": "SKIMS",
+      "brandUrl": "https://www.skims.com",
+      "title": "COTTON JERSEY STRAIGHT LEG PANT | BASALT",
+      "garment": "pants",
+      "price": 68,
+      "currency": "USD",
+      "url": "https://www.skims.com/products/cotton-jersey-straight-leg-pant-basalt",
+      "image": "./assets/catalog/skims-15.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.9,
+        "loose": 0.016
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#615251"
+    },
+    {
+      "id": "muji-16",
+      "brand": "muji",
+      "brandJa": "無印良品",
+      "brandUrl": "https://www.muji.us",
+      "title": "Rib Tank Top",
+      "garment": "cami",
+      "price": 14.9,
+      "currency": "USD",
+      "url": "https://www.muji.us/products/rib-tank-top-bb42027s",
+      "image": "./assets/catalog/muji-16.jpg",
+      "params": {
+        "hem": 0.92,
+        "top": 1.27,
+        "loose": 0.008
+      },
+      "color": "#eeece7",
+      "imageColor": "#a6948c"
+    },
+    {
+      "id": "muji-17",
+      "brand": "muji",
+      "brandJa": "無印良品",
+      "brandUrl": "https://www.muji.us",
+      "title": "Quick Dry Wide Pants",
+      "garment": "pants",
+      "price": 49.9,
+      "currency": "USD",
+      "url": "https://www.muji.us/products/quick-dry-wide-pants-ae10x26a",
+      "image": "./assets/catalog/muji-17.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.89,
+        "loose": 0.024
+      },
+      "color": "#222e40",
+      "imageColor": "#504b3f"
+    },
+    {
+      "id": "thirdlove-18",
+      "brand": "thirdlove",
+      "brandJa": "サードラブ",
+      "brandUrl": "https://www.thirdlove.com",
+      "title": "24/7® Classic Smoothing Scoop Wireless Bra",
+      "garment": "bra",
+      "price": 39,
+      "currency": "USD",
+      "url": "https://www.thirdlove.com/products/24-7-classic-smoothing-scoop-wireless-bra-ballet",
+      "image": "./assets/catalog/thirdlove-18.jpg",
+      "params": {
+        "cup": 0.022,
+        "loose": 0.006
+      },
+      "color": "#e1cabb",
+      "imageColor": "#e1cabb"
+    },
+    {
+      "id": "thirdlove-19",
+      "brand": "thirdlove",
+      "brandJa": "サードラブ",
+      "brandUrl": "https://www.thirdlove.com",
+      "title": "Zero Edge® Invisible Thong",
+      "garment": "brief",
+      "price": 10,
+      "currency": "USD",
+      "url": "https://www.thirdlove.com/products/zero-edge-invisible-thong-sugar-plum",
+      "image": "./assets/catalog/thirdlove-19.jpg",
+      "params": {
+        "hem": 0.755,
+        "top": 0.86,
+        "loose": 0.004,
+        "thong": true
+      },
+      "color": "#c0a3b7",
+      "imageColor": "#c0a3b7"
+    },
+    {
+      "id": "thirdlove-20",
+      "brand": "thirdlove",
+      "brandJa": "サードラブ",
+      "brandUrl": "https://www.thirdlove.com",
+      "title": "TempSync™ Lounge Cooling Sleep Tee",
+      "garment": "tee",
+      "price": 78,
+      "currency": "USD",
+      "url": "https://www.thirdlove.com/products/tempsync-lounge-cooling-sleep-tee-graystone",
+      "image": "./assets/catalog/thirdlove-20.jpg",
+      "params": {
+        "hem": 0.88,
+        "top": 1.28,
+        "sleeve": 0.36,
+        "loose": 0.018
+      },
+      "color": "#8a767f",
+      "imageColor": "#8a767f"
+    },
+    {
+      "id": "trueandco-21",
+      "brand": "trueandco",
+      "brandJa": "トゥルーアンドコー",
+      "brandUrl": "https://www.trueandco.com",
+      "title": "Soft Form Seamless V-Neck Bralette",
+      "garment": "bra",
+      "price": 34,
+      "currency": "USD",
+      "url": "https://www.trueandco.com/products/soft-form-v-neck-bralette",
+      "image": "./assets/catalog/trueandco-21.jpg",
+      "params": {
+        "cup": 0.016,
+        "loose": 0.006
+      },
+      "color": "#ac7b5d",
+      "imageColor": "#ac7b5d"
+    },
+    {
+      "id": "trueandco-22",
+      "brand": "trueandco",
+      "brandJa": "トゥルーアンドコー",
+      "brandUrl": "https://www.trueandco.com",
+      "title": "Soft Form Seamless Thong",
+      "garment": "brief",
+      "price": 11,
+      "currency": "USD",
+      "url": "https://www.trueandco.com/products/soft-form-seamless-thong",
+      "image": "./assets/catalog/trueandco-22.jpg",
+      "params": {
+        "hem": 0.755,
+        "top": 0.86,
+        "loose": 0.004,
+        "thong": true
+      },
+      "color": "#a26d4f",
+      "imageColor": "#a26d4f"
+    },
+    {
+      "id": "everlane-23",
+      "brand": "everlane",
+      "brandJa": "エヴァーレーン",
+      "brandUrl": "https://www.everlane.com",
+      "title": "The Box-Cut Tee in Essential Cotton | Sagebrush | No Pocket",
+      "garment": "tee",
+      "price": 3100,
+      "currency": "USD",
+      "url": "https://www.everlane.com/products/womens-organic-cotton-box-cut-tee-sagebrush",
+      "image": "./assets/catalog/everlane-23.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.28,
+        "sleeve": 0.34,
+        "loose": 0.017
+      },
+      "color": "#a8b39d",
+      "imageColor": "#9f8e75"
+    },
+    {
+      "id": "everlane-24",
+      "brand": "everlane",
+      "brandJa": "エヴァーレーン",
+      "brandUrl": "https://www.everlane.com",
+      "title": "The Organic Wide-Leg Pant | Black",
+      "garment": "pants",
+      "price": 5600,
+      "currency": "USD",
+      "url": "https://www.everlane.com/products/womens-twill-wide-leg-pant-black",
+      "image": "./assets/catalog/everlane-24.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.89,
+        "loose": 0.024
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#b3b4bb"
+    },
+    {
+      "id": "everlane-25",
+      "brand": "everlane",
+      "brandJa": "エヴァーレーン",
+      "brandUrl": "https://www.everlane.com",
+      "title": "The Dream Square-Neck Dress | Deep Taupe",
+      "garment": "dress",
+      "price": 8700,
+      "currency": "USD",
+      "url": "https://www.everlane.com/products/womens-dream-square-neck-dress-deep-taupe",
+      "image": "./assets/catalog/everlane-25.jpg",
+      "params": {
+        "hem": 0.48,
+        "top": 1.25,
+        "loose": 0.014,
+        "flare": 0.1
+      },
+      "color": "#8d7463",
+      "imageColor": "#a48774"
+    },
+    {
+      "id": "negative-26",
+      "brand": "negative",
+      "brandJa": "ネガティブ",
+      "brandUrl": "https://www.negativeunderwear.com",
+      "title": "Sieve Stealth Non-Wire Bra in Buff",
+      "garment": "bra",
+      "price": 12600,
+      "currency": "USD",
+      "url": "https://www.negativeunderwear.com/products/buff-sieve-stealth-non-wire-bra",
+      "image": "./assets/catalog/negative-26.jpg",
+      "params": {
+        "cup": 0.014,
+        "loose": 0.006
+      },
+      "color": "#d5bfa8",
+      "imageColor": "#c48964"
+    },
+    {
+      "id": "negative-27",
+      "brand": "negative",
+      "brandJa": "ネガティブ",
+      "brandUrl": "https://www.negativeunderwear.com",
+      "title": "Royale Stretch Silk Mini Slip in Cream",
+      "garment": "dress",
+      "price": 38200,
+      "currency": "USD",
+      "url": "https://www.negativeunderwear.com/products/cream-eclipse-stretch-silk-mini-slip",
+      "image": "./assets/catalog/negative-27.jpg",
+      "params": {
+        "hem": 0.5,
+        "top": 1.25,
+        "loose": 0.01,
+        "flare": 0.03
+      },
+      "color": "#e2d8c6",
+      "imageColor": "#ccaa94"
+    },
+    {
+      "id": "negative-28",
+      "brand": "negative",
+      "brandJa": "ネガティブ",
+      "brandUrl": "https://www.negativeunderwear.com",
+      "title": "Whipped Boy Short in Static (3-Pack)",
+      "garment": "brief",
+      "price": 19300,
+      "currency": "USD",
+      "url": "https://www.negativeunderwear.com/products/static-whipped-boy-short",
+      "image": "./assets/catalog/negative-28.jpg",
+      "params": {
+        "hem": 0.715,
+        "top": 0.89,
+        "loose": 0.009
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#7b7475"
+    },
+    {
+      "id": "harperwilde-29",
+      "brand": "harperwilde",
+      "brandJa": "ハーパーワイルド",
+      "brandUrl": "https://www.harperwilde.com",
+      "title": "Base Unlined Bra - Mirage",
+      "garment": "bra",
+      "price": 30,
+      "currency": "USD",
+      "url": "https://www.harperwilde.com/products/base-unlined-bra-mirage",
+      "image": "./assets/catalog/harperwilde-29.jpg",
+      "params": {
+        "cup": 0.018,
+        "loose": 0.006
+      },
+      "color": "#b58c82",
+      "imageColor": "#ba7d6b"
+    },
+    {
+      "id": "harperwilde-30",
+      "brand": "harperwilde",
+      "brandJa": "ハーパーワイルド",
+      "brandUrl": "https://www.harperwilde.com",
+      "title": "ComfortMesh™ Highwaist Brief - Pearl",
+      "garment": "brief",
+      "price": 5,
+      "currency": "USD",
+      "url": "https://www.harperwilde.com/products/comfortmesh-highwaist-brief-pearl",
+      "image": "./assets/catalog/harperwilde-30.jpg",
+      "params": {
+        "hem": 0.735,
+        "top": 0.94,
+        "loose": 0.006
+      },
+      "color": "#e1dcd6",
+      "imageColor": "#d4a286"
+    },
+    {
+      "id": "harperwilde-31",
+      "brand": "harperwilde",
+      "brandJa": "ハーパーワイルド",
+      "brandUrl": "https://www.harperwilde.com",
+      "title": "Cloud Cotton T-Shirt - Cherry",
+      "garment": "tee",
+      "price": 31.25,
+      "currency": "USD",
+      "url": "https://www.harperwilde.com/products/cloud-cotton-shirt-cherry",
+      "image": "./assets/catalog/harperwilde-31.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.28,
+        "sleeve": 0.36,
+        "loose": 0.016
+      },
+      "color": "#a53540",
+      "imageColor": "#a53540"
+    },
+    {
+      "id": "boody-32",
+      "brand": "boody",
+      "brandJa": "ブーディ",
+      "brandUrl": "https://www.boody.com",
+      "title": "Wireless T-Shirt Bralette - Espresso",
+      "garment": "bra",
+      "price": 36,
+      "currency": "USD",
+      "url": "https://www.boody.com/products/wireless-t-shirt-bralette-espresso",
+      "image": "./assets/catalog/boody-32.jpg",
+      "params": {
+        "cup": 0.018,
+        "loose": 0.006
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#dea88d"
+    },
+    {
+      "id": "boody-33",
+      "brand": "boody",
+      "brandJa": "ブーディ",
+      "brandUrl": "https://www.boody.com",
+      "title": "Midi Briefs - Maple",
+      "garment": "brief",
+      "price": 13.6,
+      "currency": "USD",
+      "url": "https://www.boody.com/products/midi-briefs-maple",
+      "image": "./assets/catalog/boody-33.jpg",
+      "params": {
+        "hem": 0.735,
+        "top": 0.87,
+        "loose": 0.005
+      },
+      "color": "#bd7e58",
+      "imageColor": "#c58962"
+    },
+    {
+      "id": "boody-34",
+      "brand": "boody",
+      "brandJa": "ブーディ",
+      "brandUrl": "https://www.boody.com",
+      "title": "Goodnight Slip Sleep Dress - Lilac",
+      "garment": "dress",
+      "price": 41.6,
+      "currency": "USD",
+      "url": "https://www.boody.com/products/goodnight-slip-sleep-dress-lilac",
+      "image": "./assets/catalog/boody-34.jpg",
+      "params": {
+        "hem": 0.5,
+        "top": 1.25,
+        "loose": 0.012,
+        "flare": 0.06
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#e1ae99"
+    },
+    {
+      "id": "boody-35",
+      "brand": "boody",
+      "brandJa": "ブーディ",
+      "brandUrl": "https://www.boody.com",
+      "title": "High Waist Flare Pants - Regular  - Black",
+      "garment": "pants",
+      "price": 77.4,
+      "currency": "USD",
+      "url": "https://www.boody.com/products/high-waist-flare-pants-regular-black",
+      "image": "./assets/catalog/boody-35.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.9,
+        "loose": 0.02,
+        "flare": 0.04
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#5b4b43"
+    },
+    {
+      "id": "colorfulstandard-36",
+      "brand": "colorfulstandard",
+      "brandJa": "カラフルスタンダード",
+      "brandUrl": "https://www.colorfulstandard.com",
+      "title": "Classic Organic Tee - Teal Blue",
+      "garment": "tee",
+      "price": 35,
+      "currency": "USD",
+      "url": "https://www.colorfulstandard.com/products/classic-organic-tee-t-shirt-teal-blue-male",
+      "image": "./assets/catalog/colorfulstandard-36.jpg",
+      "params": {
+        "hem": 0.9,
+        "top": 1.28,
+        "sleeve": 0.34,
+        "loose": 0.018
+      },
+      "color": "#2f8f9d",
+      "imageColor": "#abd9dc"
+    },
+    {
+      "id": "colorfulstandard-37",
+      "brand": "colorfulstandard",
+      "brandJa": "カラフルスタンダード",
+      "brandUrl": "https://www.colorfulstandard.com",
+      "title": "Organic Straight Leg Pants - Deep Black",
+      "garment": "pants",
+      "price": 150,
+      "currency": "USD",
+      "url": "https://www.colorfulstandard.com/products/organic-straight-leg-pants-deep-black-male",
+      "image": "./assets/catalog/colorfulstandard-37.jpg",
+      "params": {
+        "hem": 0.09,
+        "top": 0.89,
+        "loose": 0.02
+      },
+      "color": "#2b2a2c",
+      "imageColor": "#2f2f2f"
+    },
+    {
+      "id": "organicbasics-38",
+      "brand": "organicbasics",
+      "brandJa": "オーガニックベーシックス",
+      "brandUrl": "https://www.organicbasics.com",
+      "title": "Flex Bralette",
+      "garment": "bra",
+      "price": 36,
+      "currency": "USD",
+      "url": "https://www.organicbasics.com/products/womens-organic-cotton-flex-bralette-grey-melange",
+      "image": "./assets/catalog/organicbasics-38.jpg",
+      "params": {
+        "cup": 0.016,
+        "loose": 0.006
+      },
+      "color": "#c9c9c7",
+      "imageColor": "#bd9b84"
+    },
+    {
+      "id": "organicbasics-39",
+      "brand": "organicbasics",
+      "brandJa": "オーガニックベーシックス",
+      "brandUrl": "https://www.organicbasics.com",
+      "title": "Flex Cheeky Briefs",
+      "garment": "brief",
+      "price": 18,
+      "currency": "USD",
+      "url": "https://www.organicbasics.com/products/womens-organic-cotton-flex-cheeky-brief-grey-melange",
+      "image": "./assets/catalog/organicbasics-39.jpg",
+      "params": {
+        "hem": 0.74,
+        "top": 0.875,
+        "loose": 0.005
+      },
+      "color": "#c9c9c7",
+      "imageColor": "#bf9c86"
+    },
+    {
+      "id": "organicbasics-40",
+      "brand": "organicbasics",
+      "brandJa": "オーガニックベーシックス",
+      "brandUrl": "https://www.organicbasics.com",
+      "title": "Active Leggings",
+      "garment": "pants",
+      "price": 60.2,
+      "currency": "USD",
+      "url": "https://www.organicbasics.com/products/womens-active-leggings-summer-wine",
+      "image": "./assets/catalog/organicbasics-40.jpg",
+      "params": {
+        "hem": 0.08,
+        "top": 0.885,
+        "loose": 0.007
+      },
+      "color": "#3b3a3e",
+      "imageColor": "#8a434b"
+    }
+  ]
+}

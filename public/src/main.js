@@ -10,6 +10,7 @@ import {
   zeroAngles, signedOf, setSigned, summarize, makeEntry, toCSV, formatTime,
 } from './rom.js';
 import { ReachSolver } from './reach.js';
+import { Wardrobe } from './garments.js';
 
 /* ==========================================================================
    定数・ユーティリティ
@@ -51,6 +52,10 @@ const state = {
   hoverSide: null,
   drags: {},         // side → { id, x, y, twist, moved, gLocal, plane, target, residual }
   log: [],
+  wardrobe: null,     // Wardrobe インスタンス
+  worn: ['muji-16', 'organicbasics-39'], // 初期スタイル（画像生成カタログの 2 点）
+  category: 'all',
+  brand: 'all',
 };
 
 let rig = null;
@@ -91,6 +96,15 @@ const ui = {
   basisSelect: $('#basisSelect'),
   gaugeToggle: $('#gaugeToggle'),
   gaugeClose: $('#gaugeClose'),
+  wardrobeToggle: $('#wardrobeToggle'),
+  wardrobeClose: $('#wardrobeClose'),
+  wardrobePanel: $('#wardrobePanel'),
+  wardrobeMeta: $('#wardrobeMeta'),
+  wornCount: $('#wornCount'),
+  catChips: $('#catChips'),
+  brandSelect: $('#brandSelect'),
+  outfitStrip: $('#outfitStrip'),
+  catalogGrid: $('#catalogGrid'),
   relaxBtn: $('#relaxBtn'),
   resetBtn: $('#resetBtn'),
   recordBtn: $('#recordBtn'),
@@ -382,6 +396,184 @@ function bindHairToHead(root) {
   });
 }
 
+/* ---------- 試着クローゼット（実ブランド画像由来の 3D 在庫） ---------- */
+
+const CAT_CATEGORIES = [
+  { id: 'all', label: 'すべて' },
+  { id: 'inner', label: '下着' },
+  { id: 'cami', label: 'キャミ・タンク' },
+  { id: 'tee', label: 'Tシャツ' },
+  { id: 'pants', label: 'パンツ' },
+  { id: 'dress', label: 'ワンピース' },
+];
+const CAT_MATCH = {
+  inner: ['bra', 'brief'], cami: ['cami'], tee: ['tee'], pants: ['pants'], dress: ['dress'],
+};
+
+async function initWardrobe(root) {
+  let bodyMesh = null;
+  root.traverse((o) => { if (o.isSkinnedMesh && /BodySkin/i.test(o.name)) bodyMesh = o; });
+  if (!bodyMesh) { console.warn('BodySkin not found; wardrobe disabled'); return; }
+  let catalog;
+  try {
+    const r = await fetch('./src/catalog.json');
+    catalog = await r.json();
+  } catch (err) {
+    console.error('catalog load failed', err);
+    return;
+  }
+  const w = new Wardrobe({ bodyMesh, catalog });
+  state.wardrobe = w;
+  w.setWorn(state.worn);
+  window.__wristRom && (window.__wristRom.wardrobe = w);
+
+  // カテゴリチップ
+  ui.catChips.innerHTML = '';
+  for (const c of CAT_CATEGORIES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cat-chip' + (c.id === state.category ? ' active' : '');
+    b.textContent = c.label;
+    b.dataset.cat = c.id;
+    b.addEventListener('click', () => {
+      state.category = c.id;
+      for (const el of ui.catChips.children) el.classList.toggle('active', el.dataset.cat === c.id);
+      renderCatalog();
+    });
+    ui.catChips.appendChild(b);
+  }
+  // ブランド選択
+  const brands = Object.values(catalog.brands || {});
+  ui.brandSelect.innerHTML = '<option value="all">すべてのブランド</option>';
+  for (const b of brands) {
+    const opt = document.createElement('option');
+    opt.value = b.name.toLowerCase();
+    opt.textContent = `${b.ja} (${b.name})`;
+    ui.brandSelect.appendChild(opt);
+  }
+  ui.brandSelect.addEventListener('change', () => {
+    state.brand = ui.brandSelect.value;
+    renderCatalog();
+  });
+  ui.wardrobeMeta.textContent = `${brands.length}ブランド・${catalog.items.length}アイテム`;
+  renderWardrobe();
+}
+
+function setWardrobeOpen(open) {
+  ui.wardrobePanel.classList.toggle('open', open);
+  document.body.classList.toggle('wardrobe-open', open);
+  ui.wardrobeToggle.setAttribute('aria-expanded', String(open));
+}
+
+function renderWardrobe() {
+  if (!state.wardrobe) return;
+  renderOutfit();
+  renderCatalog();
+}
+
+function renderOutfit() {
+  const w = state.wardrobe;
+  ui.wornCount.textContent = String(w.worn.length);
+  ui.outfitStrip.innerHTML = '';
+  const label = document.createElement('span');
+  label.className = 'outfit-label';
+  label.textContent = '着用中';
+  ui.outfitStrip.appendChild(label);
+  if (!w.worn.length) {
+    const e = document.createElement('span');
+    e.className = 'outfit-empty';
+    e.textContent = 'なし（カードを押して試着）';
+    ui.outfitStrip.appendChild(e);
+    return;
+  }
+  for (const id of w.worn) {
+    const it = w.items.get(id);
+    if (!it) continue;
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'outfit-chip';
+    chip.title = `${it.title} を脱がせる`;
+    const sw = document.createElement('i');
+    sw.style.background = it.color;
+    const sp = document.createElement('span');
+    sp.textContent = it.brandJa;
+    chip.append(sw, sp);
+    chip.addEventListener('click', () => toggleGarment(id));
+    ui.outfitStrip.appendChild(chip);
+  }
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.className = 'outfit-clear';
+  clear.textContent = 'すべて脱がせる';
+  clear.addEventListener('click', () => {
+    state.worn = state.wardrobe.setWorn([]);
+    renderWardrobe();
+    toast('すべて脱がせました');
+  });
+  ui.outfitStrip.appendChild(clear);
+}
+
+function renderCatalog() {
+  const w = state.wardrobe;
+  if (!w) return;
+  const cats = CAT_MATCH[state.category];
+  const list = w.catalog.items.filter((it) =>
+    (!cats || cats.includes(it.garment)) &&
+    (state.brand === 'all' || it.brand.toLowerCase() === state.brand)
+  );
+  ui.catalogGrid.innerHTML = '';
+  for (const it of list) {
+    const worn = w.worn.includes(it.id);
+    const card = document.createElement('div');
+    card.className = 'cat-card' + (worn ? ' worn' : '');
+    card.dataset.id = it.id;
+    card.title = `${it.brandJa} / ${it.title}（${it.currency} ${it.price}）`;
+    const thumb = document.createElement('div');
+    thumb.className = 'cat-thumb';
+    const img = document.createElement('img');
+    img.src = it.image;
+    img.alt = it.title;
+    img.loading = 'lazy';
+    thumb.appendChild(img);
+    if (worn) {
+      const st = document.createElement('span');
+      st.className = 'cat-state';
+      st.textContent = '着用中';
+      thumb.appendChild(st);
+    }
+    const sw = document.createElement('span');
+    sw.className = 'cat-swatch';
+    sw.style.background = it.color;
+    thumb.appendChild(sw);
+    const info = document.createElement('div');
+    info.className = 'cat-info';
+    const br = document.createElement('div');
+    br.className = 'cat-brand';
+    br.textContent = it.brandJa;
+    const ti = document.createElement('div');
+    ti.className = 'cat-title';
+    ti.textContent = it.title;
+    const pr = document.createElement('div');
+    pr.className = 'cat-price';
+    pr.textContent = `${it.currency} $${it.price.toFixed(2)}`;
+    info.append(br, ti, pr);
+    card.append(thumb, info);
+    card.addEventListener('click', () => toggleGarment(it.id));
+    ui.catalogGrid.appendChild(card);
+  }
+}
+
+function toggleGarment(id) {
+  const w = state.wardrobe;
+  if (!w) return;
+  const wasWorn = w.worn.includes(id);
+  state.worn = w.toggle(id);
+  applyPose(state.side);
+  renderWardrobe();
+  const it = w.items.get(id);
+  toast(wasWorn ? `${it.brandJa}「${it.title}」を脱がせました` : `${it.brandJa}「${it.title}」を試着しました`);
+}
+
 function onModelLoaded(gltf) {
   model = gltf.scene;
   bindHairToHead(model);
@@ -417,6 +609,9 @@ function onModelLoaded(gltf) {
 
   applyPose(state.side);
 
+  // 実ブランド商品画像から生成した試着在庫をボーンにバインドする
+  initWardrobe(model);
+
   ready = true;
   controls.enabled = true;
 
@@ -440,6 +635,7 @@ function onModelLoaded(gltf) {
     state, rig, solvers, solver, camera, controls, scene, renderer, model,
     applyPose, refreshUI, computeView, hitTestHand, handGrabPoint, grabWorld, worldToScreen, setPose,
     setSide, setView, setGaugeOpen, toggleGauge, activeDrags, solveAllDrags,
+    wardrobe: state.wardrobe,
   };
 }
 
@@ -1365,6 +1561,12 @@ ui.clearBtn.addEventListener('click', () => {
 ui.logToggle.addEventListener('click', () => ui.logPanel.classList.toggle('open'));
 ui.logClose.addEventListener('click', () => ui.logPanel.classList.remove('open'));
 
+ui.wardrobeToggle.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setWardrobeOpen(!ui.wardrobePanel.classList.contains('open'));
+});
+ui.wardrobeClose.addEventListener('click', () => setWardrobeOpen(false));
+
 function closeHelp() {
   ui.helpPop.hidden = true;
   ui.helpBtn.setAttribute('aria-expanded', 'false');
@@ -1403,9 +1605,11 @@ window.addEventListener('keydown', (e) => {
     case 'r': case 'R': resetSide(); break;
     case 'p': case 'P': setPose(state.pose === 'relax' ? 'stand' : 'relax'); break;
     case 'g': case 'G': toggleGauge(); break;
+    case 'w': case 'W': setWardrobeOpen(!ui.wardrobePanel.classList.contains('open')); break;
     case 'Escape':
       closeHelp();
       ui.logPanel.classList.remove('open');
+      setWardrobeOpen(false);
       setGaugeOpen(false);
       handled = false;
       break;

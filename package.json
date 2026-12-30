@@ -1,13 +1,14 @@
 {
-  "name": "wrist-rom-checker",
+  "name": "virtual-fitting-room",
   "version": "1.0.0",
   "private": true,
-  "description": "手首関節をマウスドラッグで動かして可動域を確認できる 3D チェッカー（医療用人体GLB）",
+  "description": "実ブランドの商品画像から生成した下着・服を3D人体に試着できるバーチャルフィッティングルーム（手首可動域チェッカー機能付き）",
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
     "verify": "node scripts/verify.mjs",
-    "test:rom": "node scripts/test-rom.mjs"
+    "test:rom": "node scripts/test-rom.mjs",
+    "catalog:build": "node scripts/build-catalog.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.49.1"
